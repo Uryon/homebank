@@ -5,7 +5,7 @@
     :class="{
       'row-editing': isEditing,
       'row-pending': !isEditing && !transaction.validated,
-      'row-future': !isEditing && isFuture(transaction.date),
+      'row-future': !isEditing && isFutureTransaction,
       'row-selected': !isEditing && selected
     }"
     :tabindex="isEditing ? undefined : 0"
@@ -74,15 +74,15 @@
     <template v-else>
       <td class="num cell-select" @click.stop>
         <label :for="'tx-select-' + transaction.id" class="sr-only">Sélectionner cette transaction</label>
-        <input :id="'tx-select-' + transaction.id" type="checkbox" :checked="selected" title="Sélectionner cette transaction (Maj+clic : toute la plage depuis la dernière cochée)" :aria-label="'Sélectionner la transaction ' + (transaction.payee || 'sans tiers') + ' du ' + formatDate(transaction.date)" @mousedown="preventShiftTextSelection" @click="onSelectClick" />
+        <input :id="'tx-select-' + transaction.id" type="checkbox" :checked="selected" title="Sélectionner cette transaction (Maj+clic : toute la plage depuis la dernière cochée)" :aria-label="`Sélectionner la transaction ${payeeLabel} du ${formatDate(transaction.date)}`" @mousedown="preventShiftTextSelection" @click="onSelectClick" />
       </td>
       <td class="num cell-status" @click.stop>
         <button
           type="button"
           class="status-dot"
-          :class="transaction.validated ? 'validated' : (isFuture(transaction.date) ? 'future' : 'pending')"
-          :title="transaction.validated ? 'Validée' : (isFuture(transaction.date) ? 'Prévue — n\'a pas encore eu lieu, pas de rapprochement à faire' : 'En attente de validation — cliquer pour valider')"
-          :aria-label="transaction.validated ? 'Validée — annuler la validation' : 'Valider cette transaction'"
+          :class="statusDot.tone"
+          :title="statusDot.title"
+          :aria-label="statusDot.ariaLabel"
           :aria-pressed="transaction.validated"
           @click="$emit('toggle-validated', transaction)"
         >
@@ -91,7 +91,7 @@
       </td>
       <td class="col-date">
         {{ formatDate(transaction.date) }}
-        <span v-if="isFuture(transaction.date)" class="future-badge" title="Transaction prévue à une date future : elle n'a pas encore réellement eu lieu et n'est pas comptée dans les statistiques.">Prévu</span>
+        <span v-if="isFutureTransaction" class="future-badge" title="Transaction prévue à une date future : elle n'a pas encore réellement eu lieu et n'est pas comptée dans les statistiques.">Prévu</span>
       </td>
       <td class="cell-account">{{ accountName(transaction.accountId) }}</td>
       <!-- Texte complet au survol s'il est tronqué : infobulle globale (OverflowTooltip.vue) -->
@@ -112,7 +112,7 @@
           type="checkbox"
           :checked="transaction.periodicExpense"
           title="Dépense périodique récurrente"
-          :aria-label="'Dépense périodique récurrente — ' + (transaction.payee || 'sans tiers')"
+          :aria-label="`Dépense périodique récurrente — ${payeeLabel}`"
           @change="$emit('toggle-periodic', transaction)"
         />
       </td>
@@ -123,7 +123,7 @@
           type="checkbox"
           :checked="transaction.exceptional"
           title="Transaction exceptionnelle : exclue des tableaux de bord (ex : achat d'une voiture)"
-          :aria-label="'Transaction exceptionnelle — ' + (transaction.payee || 'sans tiers')"
+          :aria-label="`Transaction exceptionnelle — ${payeeLabel}`"
           @change="$emit('toggle-exceptional', transaction)"
         />
       </td>
@@ -181,7 +181,8 @@ import { findPayeeByName } from '../services/payee'
 import { accountOptionLabel } from '../services/accounts'
 import { categoryChipInfo, needsCategory } from '../services/categories'
 import { useFieldErrors } from '../services/fieldErrors'
-import { transactionRowAction } from '../services/rowKeyboard'
+import { handleRowEnter, transactionRowAction } from '../services/rowKeyboard'
+import { hasId, noPayload } from '../services/emitValidators'
 import { duplicateBlockedReason as duplicateBlocked, splitBlockedReason as splitBlocked } from '../services/transactionRules'
 
 const props = defineProps({
@@ -218,18 +219,21 @@ const editableAccounts = computed(() =>
   props.accounts.filter(a => !a.archived || a.id === props.transaction.accountId)
 )
 
-const emit = defineEmits([
-  'start-edit',
-  'cancel-edit',
-  'confirm-edit',
-  'toggle-validated',
-  'toggle-periodic',
-  'toggle-exceptional',
-  'toggle-select',
-  'remove',
-  'split',
-  'duplicate'
-])
+// Les actions de ligne émettent la transaction affichée (voir hasId).
+const emit = defineEmits({
+  'start-edit': noPayload,
+  'cancel-edit': noPayload,
+  /** Champs saisis (voir buildEditForm), déjà validés par confirmEdit. */
+  'confirm-edit': (payload) => !!payload && typeof payload === 'object',
+  'toggle-validated': hasId,
+  'toggle-periodic': hasId,
+  'toggle-exceptional': hasId,
+  /** (transaction, { range }) : Maj+clic ou Maj+Espace sélectionne la plage depuis la dernière ligne cochée. */
+  'toggle-select': hasId,
+  remove: hasId,
+  split: hasId,
+  duplicate: hasId
+})
 
 const editForm = ref(null)
 const firstEditField = ref(null)
@@ -344,14 +348,27 @@ const bankLabelTitle = computed(() => {
 /** Chemin « Parent › Catégorie », vide si la transaction n'a pas de catégorie connue. */
 const categoryPath = computed(() => categoryChipInfo(props.transaction.categoryId, props.categoriesById)?.path || '')
 
-function isFuture(iso) {
-  return !!iso && iso > props.todayIso
-}
+/** Transaction prévue : date strictement postérieure à aujourd'hui (comparaison de dates ISO). */
+const isFutureTransaction = computed(() => !!props.transaction.date && props.transaction.date > props.todayIso)
+
+/** Tiers pour les libellés d'accessibilité. */
+const payeeLabel = computed(() => props.transaction.payee || 'sans tiers')
+
+/** Pastille de statut : validée, prévue (rien à rapprocher) ou en attente de validation. */
+const statusDot = computed(() => {
+  if (props.transaction.validated) {
+    return { tone: 'validated', title: 'Validée', ariaLabel: 'Validée — annuler la validation' }
+  }
+  const ariaLabel = 'Valider cette transaction'
+  return isFutureTransaction.value
+    ? { tone: 'future', title: "Prévue — n'a pas encore eu lieu, pas de rapprochement à faire", ariaLabel }
+    : { tone: 'pending', title: 'En attente de validation — cliquer pour valider', ariaLabel }
+})
 
 /** Libellé de la ligne pour les lecteurs d'écran quand elle reçoit le focus clavier. */
 const rowLabel = computed(() => {
   const t = props.transaction
-  const parts = [formatDate(t.date), t.payee || 'sans tiers', formatAmount(t.amount, accountCurrency.value), categoryPath.value || 'sans catégorie']
+  const parts = [formatDate(t.date), payeeLabel.value, formatAmount(t.amount, accountCurrency.value), categoryPath.value || 'sans catégorie']
   return `${parts.join(', ')} — Entrée pour modifier, Espace pour sélectionner, V pour valider, D pour dupliquer`
 })
 
@@ -382,19 +399,13 @@ function preventShiftTextSelection(event) {
   if (event.shiftKey) event.preventDefault()
 }
 
-/**
- * Entrée : enregistre en mode édition ; sinon ouvre l'édition, mais
- * seulement si c'est la ligne elle-même qui a le focus (pas une case à
- * cocher ou un bouton de la ligne, qui gardent leur propre comportement).
- */
+/** Entrée : enregistre en mode édition, sinon ouvre l'édition si la ligne elle-même a le focus (voir rowKeyboard.js). */
 function onEnter(event) {
-  if (props.isEditing) {
-    event.preventDefault()
-    confirmEdit()
-  } else if (event.target === event.currentTarget) {
-    event.preventDefault()
-    emit('start-edit')
-  }
+  handleRowEnter(event, {
+    isEditing: props.isEditing,
+    confirm: confirmEdit,
+    startEdit: () => emit('start-edit')
+  })
 }
 
 function confirmEdit() {
@@ -433,18 +444,16 @@ tr.row-selected td {
 tr.row-selected:hover td {
   background: var(--azure-dim);
 }
+/* En édition, chaque pixel compte (colonnes à largeur fixe) : marges
+   réduites pour que la date, le compte et le mémo restent lisibles. */
 tr.row-editing td {
   overflow: visible;
+  padding-left: 4px;
+  padding-right: 4px;
 }
 tr.row-editing input,
 tr.row-editing select {
   width: 100%;
-}
-/* En édition, chaque pixel compte (colonnes à largeur fixe) : marges
-   réduites pour que la date, le compte et le mémo restent lisibles. */
-tr.row-editing td {
-  padding-left: 4px;
-  padding-right: 4px;
 }
 tr.row-editing input:not([type="checkbox"]),
 tr.row-editing select {
@@ -487,11 +496,11 @@ tr.row-future td {
   background: var(--ink-800);
   color: var(--text-faint);
 }
-tr.row-future td.amount.negative {
-  color: color-mix(in srgb, var(--coral) 55%, var(--ink-800));
-}
+/* Montant prévu en teinte neutre (--text-faint, ≥ 4,5:1) : le vert ou le rouge
+   pâli à 55 % tombait à 2,2:1, illisible ; le signe reste écrit. */
+tr.row-future td.amount.negative,
 tr.row-future td.amount.positive {
-  color: color-mix(in srgb, var(--mint) 55%, var(--ink-800));
+  color: var(--text-faint);
 }
 tr.row-future:hover td {
   background: var(--ink-700);
@@ -619,7 +628,9 @@ tr.row-selected:hover td:last-child {
 }
 
 .cat-none { color: var(--text-faint); font-size: 13px; }
-tr.row-future .cat-chip { opacity: 0.6; }
+/* Pastille neutre (niveaux de gris) plutôt que transparente : l'opacité la faisait
+   tomber à 3,3:1, le gris garde la luminance de ses couleurs, donc leur contraste. */
+tr.row-future .cat-chip { filter: grayscale(1); }
 
 td.col-date { color: var(--text-muted); font-variant-numeric: tabular-nums; }
 .col-payee { font-weight: 500; }

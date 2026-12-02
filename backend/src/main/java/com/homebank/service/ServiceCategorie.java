@@ -1,6 +1,7 @@
 package com.homebank.service;
 
 import com.homebank.dto.CategorieDTO;
+import com.homebank.mapper.MappeurCategorie;
 import com.homebank.model.Categorie;
 import com.homebank.model.Categorie.TypeCategorie;
 import com.homebank.repository.DepotCategorie;
@@ -26,17 +27,26 @@ public class ServiceCategorie {
     private final DepotCategorie categoryRepository;
     private final DepotTransaction transactionRepository;
     private final DepotTiers payeeRepository;
+    private final MappeurCategorie categoryMapper;
 
     public ServiceCategorie(DepotCategorie categoryRepository,
                              DepotTransaction transactionRepository,
-                             DepotTiers payeeRepository) {
+                             DepotTiers payeeRepository,
+                             MappeurCategorie categoryMapper) {
         this.categoryRepository = categoryRepository;
         this.transactionRepository = transactionRepository;
         this.payeeRepository = payeeRepository;
+        this.categoryMapper = categoryMapper;
     }
 
-    public List<Categorie> findAll() {
-        return categoryRepository.findAll();
+    public List<CategorieDTO> findAll() {
+        return categoryRepository.findAll().stream()
+                .map(categoryMapper::toDTO)
+                .toList();
+    }
+
+    public CategorieDTO findDtoById(Long id) {
+        return categoryMapper.toDTO(findById(id));
     }
 
     public Categorie findById(Long id) {
@@ -44,7 +54,7 @@ public class ServiceCategorie {
                 .orElseThrow(() -> new NoSuchElementException("Catégorie introuvable : " + id));
     }
 
-    public Categorie create(CategorieDTO payload) {
+    public CategorieDTO create(CategorieDTO payload) {
         Categorie category = new Categorie();
         category.setName(requireName(payload));
         category.setIcon(requireIcon(payload));
@@ -62,11 +72,11 @@ public class ServiceCategorie {
         ensureUniqueAmongSiblings(category.getName(), category.getParent(), null);
         Categorie saved = categoryRepository.save(category);
         log.info("Categorie creee : {} ({})", saved.getName(), saved.getId());
-        return saved;
+        return categoryMapper.toDTO(saved);
     }
 
     @Transactional
-    public Categorie update(Long id, CategorieDTO payload) {
+    public CategorieDTO update(Long id, CategorieDTO payload) {
         Categorie existing = findById(id);
         String name = requireName(payload);
         String icon = requireIcon(payload);
@@ -100,7 +110,7 @@ public class ServiceCategorie {
         cascadeTypeToDescendants(existing);
 
         log.info("Categorie modifiee : {} ({})", existing.getName(), id);
-        return categoryRepository.save(existing);
+        return categoryMapper.toDTO(categoryRepository.save(existing));
     }
 
     /**
@@ -235,11 +245,11 @@ public class ServiceCategorie {
     }
 
     /** Bascule le statut masque/visible d'une categorie (ne touche a rien d'autre) */
-    public Categorie toggleHidden(Long id) {
+    public CategorieDTO toggleHidden(Long id) {
         Categorie existing = findById(id);
         existing.setHidden(!existing.isHidden());
         log.info("Categorie {} ({}) {}", existing.getName(), id, existing.isHidden() ? "masquee" : "reaffichee");
-        return categoryRepository.save(existing);
+        return categoryMapper.toDTO(categoryRepository.save(existing));
     }
 
     /**
@@ -248,11 +258,11 @@ public class ServiceCategorie {
      * lissee sur 12 mois dans les rapports, sans avoir a le cocher transaction
      * par transaction.
      */
-    public Categorie toggleAnnualized(Long id) {
+    public CategorieDTO toggleAnnualized(Long id) {
         Categorie existing = findById(id);
         existing.setAnnualized(!existing.isAnnualized());
         log.info("Categorie {} ({}) : lissage annuel {}", existing.getName(), id, existing.isAnnualized() ? "active" : "desactive");
-        return categoryRepository.save(existing);
+        return categoryMapper.toDTO(categoryRepository.save(existing));
     }
 
     /**
@@ -264,7 +274,12 @@ public class ServiceCategorie {
      * - les categories source sont supprimees.
      */
     @Transactional
-    public Categorie merge(List<Long> sourceIds, Long targetId) {
+    public CategorieDTO merge(List<Long> sourceIds, Long targetId) {
+        return categoryMapper.toDTO(mergeInto(sourceIds, targetId));
+    }
+
+    /** Fusion proprement dite (voir merge), recursive pour les sous-categories homonymes. */
+    private Categorie mergeInto(List<Long> sourceIds, Long targetId) {
         if (targetId == null) {
             throw new IllegalArgumentException("La catégorie à conserver est obligatoire.");
         }
@@ -272,47 +287,54 @@ public class ServiceCategorie {
             throw new IllegalArgumentException("La liste des catégories à fusionner est obligatoire.");
         }
         Categorie target = findById(targetId);
-
         for (Long sourceId : sourceIds) {
             if (sourceId == null || sourceId.equals(targetId)) continue;
-            Categorie source = findById(sourceId);
-            if (isSelfOrDescendant(target, source)) {
-                throw new IllegalArgumentException("Une catégorie ne peut pas être fusionnée dans l'une de ses propres sous-catégories.");
-            }
+            mergeSourceInto(findById(sourceId), target);
+        }
+        return target;
+    }
 
-            List<Categorie> sourceChildren = categoryRepository.findByParent(source);
-            if (target.getParent() != null && !sourceChildren.isEmpty()) {
-                throw new IllegalArgumentException("« " + source.getName() + " » contient des sous-catégories : "
-                        + "fusionnez-la dans une catégorie principale, pas dans la sous-catégorie « " + target.getName() + " ».");
-            }
-
-            transactionRepository.reassignCategory(source, target);
-            payeeRepository.reassignCategory(source, target);
-
-            List<Categorie> movedChildren = new ArrayList<>();
-            for (Categorie child : sourceChildren) {
-                Optional<Categorie> homonym = categoryRepository.findByNameIgnoreCaseAndParent(child.getName(), target);
-                if (homonym.isPresent()) {
-                    // La cible a deja une sous-categorie de ce nom : on les fusionne
-                    // plutot que de creer deux soeurs homonymes (voir ensureUniqueAmongSiblings).
-                    merge(List.of(child.getId()), homonym.get().getId());
-                } else {
-                    child.setParent(target);
-                    child.setType(target.getType());
-                    movedChildren.add(child);
-                }
-            }
-            categoryRepository.saveAll(movedChildren);
-            // Repercute aussi sur les petits-enfants (sous-categories des enfants reparentes).
-            for (Categorie child : movedChildren) {
-                cascadeTypeToDescendants(child);
-            }
-
-            categoryRepository.delete(source);
-            log.info("Categorie {} ({}) fusionnee dans {} ({})", source.getName(), sourceId, target.getName(), targetId);
+    /** Fusionne une categorie source dans la cible, puis supprime la source. */
+    private void mergeSourceInto(Categorie source, Categorie target) {
+        if (isSelfOrDescendant(target, source)) {
+            throw new IllegalArgumentException("Une catégorie ne peut pas être fusionnée dans l'une de ses propres sous-catégories.");
+        }
+        List<Categorie> sourceChildren = categoryRepository.findByParent(source);
+        if (target.getParent() != null && !sourceChildren.isEmpty()) {
+            throw new IllegalArgumentException("« " + source.getName() + " » contient des sous-catégories : "
+                    + "fusionnez-la dans une catégorie principale, pas dans la sous-catégorie « " + target.getName() + " ».");
         }
 
-        return target;
+        transactionRepository.reassignCategory(source, target);
+        payeeRepository.reassignCategory(source, target);
+        moveChildrenUnder(sourceChildren, target);
+
+        categoryRepository.delete(source);
+        log.info("Categorie {} ({}) fusionnee dans {} ({})", source.getName(), source.getId(), target.getName(), target.getId());
+    }
+
+    /**
+     * Rattache les sous-categories d'une source a la cible. Si la cible a deja
+     * une sous-categorie de meme nom, les deux sont fusionnees plutot que de
+     * creer deux soeurs homonymes (voir ensureUniqueAmongSiblings).
+     */
+    private void moveChildrenUnder(List<Categorie> children, Categorie target) {
+        List<Categorie> movedChildren = new ArrayList<>();
+        for (Categorie child : children) {
+            Optional<Categorie> homonym = categoryRepository.findByNameIgnoreCaseAndParent(child.getName(), target);
+            if (homonym.isPresent()) {
+                mergeInto(List.of(child.getId()), homonym.get().getId());
+            } else {
+                child.setParent(target);
+                child.setType(target.getType());
+                movedChildren.add(child);
+            }
+        }
+        categoryRepository.saveAll(movedChildren);
+        // Repercute aussi sur les petits-enfants (sous-categories des enfants reparentes).
+        for (Categorie child : movedChildren) {
+            cascadeTypeToDescendants(child);
+        }
     }
 
     /** Recherche (ou creation) d'une categorie par son nom, utilisee lors de l'import. Type par defaut (EXPENSE) faute de montant pour le deviner. */
@@ -339,9 +361,10 @@ public class ServiceCategorie {
             if (sameNameRoot.isPresent()) return sameNameRoot.get();
             String[] parts = trimmed.split(":", 2);
             Categorie parent = findOrCreateByName(parts[0], amount);
-            // Nom de l'enfant nettoye AVANT la recherche : "Courses: Alimentation"
-            // cherchait " Alimentation" et recreait la sous-categorie a chaque import.
-            String childName = parts[1].trim();
+            // Nom de l'enfant nettoye (et tronque, voir plus bas) AVANT la recherche :
+            // "Courses: Alimentation" cherchait " Alimentation" et recreait la
+            // sous-categorie a chaque import.
+            String childName = LongueurTexte.tronquer(parts[1].trim());
             if (parent == null) return findOrCreateByName(childName, amount);
             if (childName.isEmpty()) return parent;
             Optional<Categorie> existingChild = categoryRepository.findByNameIgnoreCaseAndParent(childName, parent);
@@ -352,10 +375,15 @@ public class ServiceCategorie {
             child.setType(parent.getType());
             return categoryRepository.save(child);
         }
-        Optional<Categorie> existing = categoryRepository.findByNameIgnoreCaseAndParentIsNull(trimmed);
+        // Nom lu dans un releve : tronque plutot que refuse, comme le tiers et
+        // le memo (voir LongueurTexte#tronquer) ; la ligne echouait sinon sur
+        // un message SQL brut. Tronque AVANT la recherche, pour retrouver la
+        // meme categorie au prochain import.
+        String rootName = LongueurTexte.tronquer(trimmed);
+        Optional<Categorie> existing = categoryRepository.findByNameIgnoreCaseAndParentIsNull(rootName);
         if (existing.isPresent()) return existing.get();
         Categorie cat = new Categorie();
-        cat.setName(trimmed);
+        cat.setName(rootName);
         if (amount != null && amount.signum() > 0) {
             cat.setType(Categorie.TypeCategorie.INCOME);
         }

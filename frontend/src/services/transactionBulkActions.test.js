@@ -9,7 +9,7 @@ vi.mock('./errors', () => ({ alertApiError: vi.fn() }))
 vi.mock('./dataStore', () => ({ dataStore: { hideDeletedTransactions: vi.fn() } }))
 
 const { TransactionsAPI } = await import('./api')
-const { askConfirm } = await import('./feedback')
+const { askConfirm, notify } = await import('./feedback')
 const { dataStore } = await import('./dataStore')
 const { useTransactionBulkActions } = await import('./transactionBulkActions')
 
@@ -74,14 +74,37 @@ describe('useTransactionBulkActions', () => {
   it('suppression des en attente : ne propose de restaurer que ce que le serveur a vraiment supprimé', async () => {
     const { actions, ctx } = setup()
     // Le serveur garde la transaction 3 (cote de virement dont la jumelle est validee).
-    ctx.load.mockImplementation(async () => { ctx.transactions.value = [tx(1, true), tx(3, false)] })
+    TransactionsAPI.removePending.mockResolvedValue({ deleted: 1, deletedIds: [2] })
 
     await actions.deletePending()
 
     expect(TransactionsAPI.removePending).toHaveBeenCalledWith(1)
+    expect(dataStore.hideDeletedTransactions).toHaveBeenCalledWith([2])
     const [label, snapshots] = ctx.offerRestore.mock.calls[0]
     expect(label).toBe('Suppression de 1 transaction')
     expect(snapshots.map(t => t.id)).toEqual([2])
+  })
+
+  it('suppression des en attente : l’annulation ne dépend pas du rechargement de la liste', async () => {
+    const { actions, ctx } = setup()
+    TransactionsAPI.removePending.mockResolvedValue({ deleted: 2, deletedIds: [2, 3] })
+    // Rechargement en échec (signalé par la page) : la liste reste périmée.
+    ctx.load.mockResolvedValue()
+
+    await actions.deletePending()
+
+    expect(ctx.offerRestore.mock.calls[0][0]).toBe('Suppression de 2 transactions')
+    expect(ctx.offerRestore.mock.calls[0][1].map(t => t.id)).toEqual([2, 3])
+  })
+
+  it('suppression des en attente : rien de supprimé, rien à annuler', async () => {
+    const { actions, ctx } = setup()
+    TransactionsAPI.removePending.mockResolvedValue({ deleted: 0, deletedIds: [] })
+
+    await actions.deletePending()
+
+    expect(ctx.offerRestore).not.toHaveBeenCalled()
+    expect(notify).toHaveBeenCalledWith(expect.stringContaining('Aucune transaction supprimée'), 'warning', 6000)
   })
 
   it('supprime la sélection, la vide et propose de la restaurer', async () => {

@@ -57,8 +57,8 @@ public class ServiceRapport {
     }
 
     /**
-     * Repartition des depenses (montants negatifs) par categorie racine,
-     * sur une periode donnee, remboursements deduits (voir netByCategoryMonth).
+     * Repartition des depenses (montants negatifs) par categorie (libelle
+     * "Parent : Enfant" pour une sous-categorie), sur une periode donnee, remboursements deduits (voir netByCategoryMonth).
      * Renvoie une liste triee par montant decroissant. Les virements entre
      * comptes sont exclus.
      */
@@ -250,7 +250,7 @@ public class ServiceRapport {
             // Soldes reels de fin de mois : solde a la veille de la fenetre,
             // puis cumul des mouvements de chaque mois (une requete groupee)
             // au lieu d'une somme par compte et par mois.
-            projected = balanceAsOf(windowStart.minusDays(1), accounts);
+            projected = balanceAsOf(windowStart.minusDays(1), accounts, accountId);
             LocalDate lastHistoricalDay = earliest(currentMonthStart, windowStart.plusMonths(24)).minusDays(1);
             historicalMovements = monthlyMovements(windowStart, lastHistoricalDay, accountId);
         } else {
@@ -260,7 +260,7 @@ public class ServiceRapport {
             // composerait qu'un seul mois de tendance sur ce premier point,
             // quel que soit le nombre de mois reellement ecoules depuis aujourd'hui.
             long monthsBeforeWindow = ChronoUnit.MONTHS.between(currentMonthStart, windowStart);
-            projected = balanceAsOf(currentMonthStart.minusDays(1), accounts)
+            projected = balanceAsOf(currentMonthStart.minusDays(1), accounts, accountId)
                     .add(avgMonthlyNet.multiply(BigDecimal.valueOf(monthsBeforeWindow)));
             historicalMovements = Map.of();
         }
@@ -395,13 +395,20 @@ public class ServiceRapport {
         return new GroupePeriodiqueDTO(items, total);
     }
 
-    private BigDecimal balanceAsOf(LocalDate date, List<Compte> accounts) {
-        BigDecimal total = BigDecimal.ZERO;
-        for (Compte a : accounts) {
-            total = total.add(a.getInitialBalance())
-                    .add(transactionRepository.sumAmountByAccountIdAsOf(a.getId(), date));
-        }
-        return total;
+    /**
+     * Solde cumule de `accounts` a la date donnee : soldes initiaux + somme des
+     * mouvements, en une seule requete quel que soit le nombre de comptes
+     * (plutot qu'une par compte). Sans filtre, `accounts` couvre tous les
+     * comptes et toute transaction en a un : la somme globale leur correspond.
+     */
+    private BigDecimal balanceAsOf(LocalDate date, List<Compte> accounts, Long accountId) {
+        BigDecimal initialBalances = accounts.stream()
+                .map(Compte::getInitialBalance)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal movements = accountId != null
+                ? transactionRepository.sumAmountByAccountIdAsOf(accountId, date)
+                : transactionRepository.sumAmountAsOf(date);
+        return initialBalances.add(movements);
     }
 
     private List<Compte> loadAccounts(Long accountId) {
@@ -427,6 +434,4 @@ public class ServiceRapport {
         }
         return category.getName();
     }
-
-
 }

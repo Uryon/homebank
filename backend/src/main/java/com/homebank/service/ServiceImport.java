@@ -11,14 +11,11 @@ import com.homebank.repository.DepotLigneImportee;
 import com.homebank.repository.DepotTransaction;
 import com.homebank.repository.DepotTransactionSupprimee;
 import com.homebank.utils.LongueurTexte;
-import com.homebank.utils.Montant;
-import jakarta.persistence.EntityManager;
 import lombok.Getter;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -30,6 +27,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.function.Function;
 
 @Service
 public class ServiceImport {
@@ -44,7 +42,6 @@ public class ServiceImport {
     private final ServiceTiers payeeService;
     private final ServiceDernierImport dernierImportService;
     private final TransactionTemplate transactionTemplate;
-    private final EntityManager entityManager;
 
     /** Lignes enregistrees par transaction lors d'un import (voir processOperations). */
     private static final int IMPORT_BATCH_SIZE = 200;
@@ -55,8 +52,7 @@ public class ServiceImport {
                           DepotLigneImportee importedLineRepository,
                           ServiceTiers payeeService,
                           ServiceDernierImport dernierImportService,
-                          PlatformTransactionManager transactionManager,
-                          EntityManager entityManager) {
+                          PlatformTransactionManager transactionManager) {
         this.accountService = accountService;
         this.categoryService = categoryService;
         this.transactionRepository = transactionRepository;
@@ -65,7 +61,6 @@ public class ServiceImport {
         this.payeeService = payeeService;
         this.dernierImportService = dernierImportService;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
-        this.entityManager = entityManager;
     }
 
     // Champs prives (accessibles depuis ServiceImport, classe englobante) :
@@ -109,7 +104,7 @@ public class ServiceImport {
     }
 
     /**
-     * `knownPayees` est charge UNE FOIS par import (voir importCsv/importQif)
+     * `knownPayees` est charge UNE FOIS par import (voir importFile)
      * et reutilise pour toutes les lignes du fichier, plutot que de recharger
      * tous les tiers en base a chaque ligne (un import peut contenir des
      * centaines/milliers de lignes).
@@ -149,80 +144,6 @@ public class ServiceImport {
     private String sanitizeMemo(String memo) {
         // Memo d'un releve : tronque plutot que refuse (voir LongueurTexte#tronquer).
         return ServiceTransaction.sanitizeMemo(LongueurTexte.tronquer(memo));
-    }
-
-    /**
-     * Detection de doublons d'un import, par COMPTAGE des occurrences de
-     * chaque cle (date+montant+tiers canonique, insensible a la casse, voir
-     * CleDoublon) : la n-ieme ligne du fichier portant une cle donnee est un
-     * doublon seulement si cette cle existait deja au moins n fois sur le
-     * compte avant l'import. Deux operations reellement identiques d'un meme
-     * releve (ex : deux cafes au meme prix le meme jour) sont ainsi toutes
-     * deux importees, alors qu'un simple test "cle deja vue" ecartait la
-     * seconde comme doublon ; reimporter le meme releve n'importe toujours
-     * rien, et un releve qui chevauche le precedent n'importe que les
-     * occurrences manquantes.
-     */
-    static final class CompteurDoublons {
-        /** Ce que represente une ligne du fichier par rapport a l'existant. */
-        enum Occurrence { NOUVELLE, EXISTANTE, SUPPRIMEE }
-
-        private final Map<CleDoublon, Integer> existing = new HashMap<>();
-        private final Map<CleDoublon, Integer> deleted = new HashMap<>();
-        private final Map<CleDoublon, Integer> seenInFile = new HashMap<>();
-        private final Map<CleLigneImportee, Integer> importedLines = new HashMap<>();
-        private final Map<CleLigneImportee, Integer> linesSeenInFile = new HashMap<>();
-
-        void addExisting(CleDoublon key) {
-            existing.merge(key, 1, Integer::sum);
-        }
-
-        void addDeleted(CleDoublon key) {
-            deleted.merge(key, 1, Integer::sum);
-        }
-
-        /**
-         * Enregistre une occurrence de la cle dans le fichier. Les premieres
-         * occurrences correspondent aux transactions encore en base, les
-         * suivantes aux transactions supprimees, les autres sont nouvelles.
-         */
-        Occurrence classify(CleDoublon key) {
-            int occurrenceInFile = seenInFile.merge(key, 1, Integer::sum);
-            int existingCount = existing.getOrDefault(key, 0);
-            if (occurrenceInFile <= existingCount) return Occurrence.EXISTANTE;
-            if (occurrenceInFile <= existingCount + deleted.getOrDefault(key, 0)) return Occurrence.SUPPRIMEE;
-            return Occurrence.NOUVELLE;
-        }
-
-        void addImportedLine(CleLigneImportee key) {
-            if (key != null) importedLines.merge(key, 1, Integer::sum);
-        }
-
-        /**
-         * Vrai si cette occurrence de la ligne figure deja au registre des
-         * lignes importees, avec le meme comptage que classify : deux
-         * operations identiques d'un meme releve, dont une seule deja
-         * importee, laissent passer la seconde.
-         */
-        boolean alreadyImported(CleLigneImportee key) {
-            if (key == null) return false;
-            int occurrenceInFile = linesSeenInFile.merge(key, 1, Integer::sum);
-            return occurrenceInFile <= importedLines.getOrDefault(key, 0);
-        }
-
-        /** Occurrences deja vues dans le fichier, pour y revenir si un lot est annule. */
-        record Instantane(Map<CleDoublon, Integer> seenInFile, Map<CleLigneImportee, Integer> linesSeenInFile) {}
-
-        Instantane snapshot() {
-            return new Instantane(new HashMap<>(seenInFile), new HashMap<>(linesSeenInFile));
-        }
-
-        void restore(Instantane snapshot) {
-            seenInFile.clear();
-            seenInFile.putAll(snapshot.seenInFile());
-            linesSeenInFile.clear();
-            linesSeenInFile.putAll(snapshot.linesSeenInFile());
-        }
     }
 
     /**
@@ -286,8 +207,8 @@ public class ServiceImport {
 
     /**
      * Regroupe l'etat partage entre toutes les lignes d'un meme import (voir
-     * processCsvLine/finalizeQifRecord), pour eviter de le faire transiter en
-     * une longue liste de parametres individuels.
+     * processOperation), pour eviter de le faire transiter en une longue liste
+     * de parametres individuels.
      */
     private record ImportContext(Compte account, List<Tiers> knownPayees, CompteurDoublons duplicates,
                                  ImportResult result, Map<String, Categorie> categories) {
@@ -346,10 +267,7 @@ public class ServiceImport {
             } catch (RuntimeException e) {
                 log.warn("Lot d'import annule, reprise ligne par ligne : {}", ValeursReleve.describeError(e));
                 before.restaurer(ctx);
-                releasePersistenceContext();
                 batch.forEach(operation -> processAlone(operation, ctx));
-            } finally {
-                releasePersistenceContext();
             }
         }
     }
@@ -363,8 +281,6 @@ public class ServiceImport {
             before.restaurer(ctx);
             ctx.result().skipped++;
             ctx.result().errors.add(operation.origin() + " : " + ValeursReleve.describeError(e));
-        } finally {
-            releasePersistenceContext();
         }
     }
 
@@ -427,25 +343,6 @@ public class ServiceImport {
         return t;
     }
 
-    /**
-     * Vide le contexte de persistance apres chaque lot. Avec
-     * spring.jpa.open-in-view, toute la requete HTTP partage un seul
-     * EntityManager : sans cela, chaque transaction enregistree (et chaque
-     * transaction chargee par loadDuplicateCounter) y restait, et chaque
-     * requete suivante re-verifiait toutes ces entites avant de s'executer :
-     * un cout quadratique sur un gros import. Le compte, les tiers et les
-     * categories connus, detaches, restent utilisables : une nouvelle
-     * transaction n'en reprend que l'identifiant (aucune cascade sur Transaction).
-     * <p>
-     * Jamais au sein d'une transaction englobante (ex : test d'integration
-     * {@code @Transactional}) : chaque lot y rejoint cette transaction sans la
-     * valider, et clear() effacerait des enregistrements pas encore ecrits.
-     */
-    private void releasePersistenceContext() {
-        if (!TransactionSynchronizationManager.isActualTransactionActive()) {
-            entityManager.clear();
-        }
-    }
 
     /**
      * Import d'un fichier CSV. Reconnait deux formats :
@@ -463,6 +360,23 @@ public class ServiceImport {
      * la plupart des banques francaises.
      */
     public ImportResult importCsv(MultipartFile file, Long accountId) {
+        return importFile(file, accountId, "CSV", LecteurCsv::lire);
+    }
+
+    /**
+     * Import d'un fichier QIF (Quicken Interchange Format).
+     * Champs geres : D (date), T (montant), P (payee), M (memo), L (categorie).
+     */
+    public ImportResult importQif(MultipartFile file, Long accountId) {
+        return importFile(file, accountId, "QIF", LecteurQif::lire);
+    }
+
+    /**
+     * Deroulement commun aux deux formats : seul le lecteur (`lecteur`, qui
+     * transforme les lignes du fichier en operations) differe.
+     */
+    private ImportResult importFile(MultipartFile file, Long accountId, String format,
+                                    Function<List<String>, List<OperationLue>> lecteur) {
         Compte account = accountService.findById(accountId);
         ServiceCompte.ensureNotArchived(account);
         ImportResult result = new ImportResult();
@@ -473,15 +387,16 @@ public class ServiceImport {
         try {
             lines = ValeursReleve.decodeImportedText(file.getBytes()).lines().toList();
         } catch (IOException e) {
+            log.warn("Import {} sur le compte {} : fichier illisible ({})", format, accountId, e.getMessage());
             result.errors.add("Erreur de lecture du fichier : " + e.getMessage());
             return result;
         }
 
-        processOperations(LecteurCsv.lire(lines), new ImportContext(account, knownPayees, duplicates, result));
+        processOperations(lecteur.apply(lines), new ImportContext(account, knownPayees, duplicates, result));
 
         reportFileWithoutOperation(result);
         recordImportIfDataRecognized(result);
-        logResult("CSV", accountId, result);
+        logResult(format, accountId, result);
         return result;
     }
 
@@ -517,32 +432,5 @@ public class ServiceImport {
         if (result.imported + result.duplicates > 0) {
             dernierImportService.enregistrerImport();
         }
-    }
-
-    /**
-     * Import d'un fichier QIF (Quicken Interchange Format).
-     * Champs geres : D (date), T (montant), P (payee), M (memo), L (categorie).
-     */
-    public ImportResult importQif(MultipartFile file, Long accountId) {
-        Compte account = accountService.findById(accountId);
-        ServiceCompte.ensureNotArchived(account);
-        ImportResult result = new ImportResult();
-        List<Tiers> knownPayees = payeeService.findAllForMatching();
-        CompteurDoublons duplicates = loadDuplicateCounter(accountId, knownPayees);
-
-        List<String> lines;
-        try {
-            lines = ValeursReleve.decodeImportedText(file.getBytes()).lines().toList();
-        } catch (IOException e) {
-            result.errors.add("Erreur de lecture du fichier : " + e.getMessage());
-            return result;
-        }
-
-        processOperations(LecteurQif.lire(lines), new ImportContext(account, knownPayees, duplicates, result));
-
-        reportFileWithoutOperation(result);
-        recordImportIfDataRecognized(result);
-        logResult("QIF", accountId, result);
-        return result;
     }
 }

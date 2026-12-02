@@ -6,7 +6,8 @@ import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
-import org.springframework.boot.web.context.WebServerApplicationContext;
+import org.springframework.boot.web.server.WebServer;
+import org.springframework.boot.web.server.context.WebServerApplicationContext;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
@@ -66,7 +67,11 @@ public class EntrainementDemarrage implements ApplicationRunner {
 
     @Override
     public void run(ApplicationArguments args) {
-        int port = ((WebServerApplicationContext) context).getWebServer().getPort();
+        WebServer serveur = ((WebServerApplicationContext) context).getWebServer();
+        if (serveur == null) {
+            throw new IllegalStateException("Entrainement du demarrage impossible : aucun serveur web demarre");
+        }
+        int port = serveur.getPort();
         for (String adresse : adresses(LocalDate.now(ZoneId.systemDefault()))) {
             lire(port, adresse);
         }

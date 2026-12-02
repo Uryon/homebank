@@ -2,8 +2,6 @@ package com.homebank.controller;
 
 import com.homebank.dto.PretDTO;
 import com.homebank.dto.EcheancierPretDTO;
-import com.homebank.mapper.MappeurPret;
-import com.homebank.model.Pret;
 import com.homebank.service.ServicePret;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -15,38 +13,30 @@ import java.util.List;
 public class ControleurPret {
 
     private final ServicePret loanService;
-    private final MappeurPret loanMapper;
 
-    public ControleurPret(ServicePret loanService, MappeurPret loanMapper) {
+    public ControleurPret(ServicePret loanService) {
         this.loanService = loanService;
-        this.loanMapper = loanMapper;
     }
 
     @GetMapping
     public List<PretDTO> findAll() {
-        return loanService.findAll().stream()
-                .map(loanMapper::toDTO)
-                .toList();
+        return loanService.findAll();
     }
 
     /** Echeancier complet (tableau d'amortissement) pour le graphique et le tableau detaille. */
     @GetMapping("/{id}/schedule")
     public EcheancierPretDTO schedule(@PathVariable Long id) {
-        Pret loan = loanService.findById(id);
-        return EcheancierPretDTO.builder()
-                .loan(loanMapper.toDTO(loan))
-                .rows(loanService.computeSchedule(loan))
-                .build();
+        return loanService.schedule(id);
     }
 
     @PostMapping
     public ResponseEntity<PretDTO> create(@RequestBody PretDTO payload) {
-        return ResponseEntity.ok(loanMapper.toDTO(loanService.create(payload)));
+        return ResponseEntity.ok(loanService.create(payload));
     }
 
     @PutMapping("/{id}")
     public PretDTO update(@PathVariable Long id, @RequestBody PretDTO payload) {
-        return loanMapper.toDTO(loanService.update(id, payload));
+        return loanService.update(id, payload);
     }
 
     @DeleteMapping("/{id}")

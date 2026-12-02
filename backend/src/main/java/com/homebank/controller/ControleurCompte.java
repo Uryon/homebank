@@ -4,7 +4,6 @@ import com.homebank.dto.CompteDTO;
 import com.homebank.dto.RapprochementDTO;
 import com.homebank.dto.TransactionDTO;
 import com.homebank.dto.ValidationRapprochementDTO;
-import com.homebank.mapper.MappeurCompte;
 import com.homebank.service.ServiceCompte;
 import com.homebank.service.ServiceRapprochement;
 import com.homebank.service.ServiceOperationsCompte;
@@ -23,21 +22,17 @@ public class ControleurCompte {
     private final ServiceCompte accountService;
     private final ServiceRapprochement reconciliationService;
     private final ServiceOperationsCompte operationsCompteService;
-    private final MappeurCompte accountMapper;
 
     public ControleurCompte(ServiceCompte accountService, ServiceRapprochement reconciliationService,
-                            ServiceOperationsCompte operationsCompteService, MappeurCompte accountMapper) {
+                            ServiceOperationsCompte operationsCompteService) {
         this.accountService = accountService;
         this.reconciliationService = reconciliationService;
         this.operationsCompteService = operationsCompteService;
-        this.accountMapper = accountMapper;
     }
 
     @GetMapping
     public List<CompteDTO> findAll() {
-        return accountService.findAll().stream()
-                .map(accountMapper::toDTO)
-                .toList();
+        return accountService.findAll();
     }
 
     @GetMapping("/balances")
@@ -47,12 +42,12 @@ public class ControleurCompte {
 
     @PostMapping
     public ResponseEntity<CompteDTO> create(@RequestBody CompteDTO payload) {
-        return ResponseEntity.ok(accountMapper.toDTO(accountService.create(payload)));
+        return ResponseEntity.ok(accountService.create(payload));
     }
 
     @PutMapping("/{id}")
     public CompteDTO update(@PathVariable Long id, @RequestBody CompteDTO payload) {
-        return accountMapper.toDTO(accountService.update(id, payload));
+        return accountService.update(id, payload);
     }
 
     @DeleteMapping("/{id}")

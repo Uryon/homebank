@@ -21,7 +21,7 @@
       <div class="duplicate-section-subtitle">Même compte, date, montant et tiers (ou même identifiant fourni par la banque) — les occurrences sont interchangeables.</div>
 
       <div class="duplicate-list">
-        <div v-for="group in certainGroups" :key="group.transactions[0].id" class="duplicate-card">
+        <div v-for="group in certainGroups" :key="groupKey(group)" class="duplicate-card">
           <div class="duplicate-header">
             <div class="duplicate-summary">
               <strong>{{ group.transactions[0].payee || 'Sans tiers' }}</strong>
@@ -36,7 +36,7 @@
               v-for="t in group.transactions"
               :key="t.id"
               class="duplicate-row"
-              :class="{ 'duplicate-row-keep': t.id === keeperId(group) }"
+              :class="{ 'duplicate-row-keep': keeperIds.has(t.id) }"
             >
               <div class="duplicate-row-info">
                 <span class="duplicate-row-account">{{ accountName(t.accountId) }}</span>
@@ -45,7 +45,7 @@
                   {{ t.validated ? 'Validée' : 'En attente' }}
                 </span>
               </div>
-              <span v-if="t.id === keeperId(group)" class="duplicate-keep-badge">Conservée</span>
+              <span v-if="keeperIds.has(t.id)" class="duplicate-keep-badge">Conservée</span>
             </div>
           </div>
 
@@ -62,17 +62,17 @@
           <div class="duplicate-actions">
             <button
               class="btn danger duplicate-remove-btn"
-              :disabled="removingGroupKey === group.transactions[0].id"
+              :disabled="removingGroupKey === groupKey(group)"
               @click="removeDuplicates(group)"
             >
-              {{ removingGroupKey === group.transactions[0].id ? 'Suppression…' : deleteLabel(group) }}
+              {{ removingGroupKey === groupKey(group) ? 'Suppression…' : deleteLabel(group) }}
             </button>
             <button
               class="btn secondary duplicate-not-duplicate-btn"
-              :disabled="markingGroupKey === group.transactions[0].id"
+              :disabled="markingGroupKey === groupKey(group)"
               @click="markGroupNotDuplicate(group)"
             >
-              {{ markingGroupKey === group.transactions[0].id ? 'Marquage…' : "Ce n'est pas un doublon" }}
+              {{ markingGroupKey === groupKey(group) ? 'Marquage…' : "Ce n'est pas un doublon" }}
             </button>
           </div>
         </div>
@@ -88,7 +88,7 @@
       </div>
 
       <div class="duplicate-list">
-        <div v-for="group in probableGroups" :key="'p-' + group.transactions[0].id" class="duplicate-card duplicate-card-probable">
+        <div v-for="group in probableGroups" :key="'p-' + groupKey(group)" class="duplicate-card duplicate-card-probable">
           <div class="duplicate-header">
             <div class="duplicate-summary">
               {{ formatAmount(group.transactions[0].amount) }}
@@ -141,7 +141,7 @@
       </div>
 
       <div class="duplicate-list">
-        <div v-for="group in reimbursementGroups" :key="'r-' + group.transactions[0].id" class="duplicate-card duplicate-card-reimbursement">
+        <div v-for="group in reimbursementGroups" :key="'r-' + groupKey(group)" class="duplicate-card duplicate-card-reimbursement">
           <div class="duplicate-header">
             <div class="duplicate-summary">
               <strong>{{ group.transactions[0].payee || 'Sans tiers' }}</strong>
@@ -170,24 +170,24 @@
           <div class="duplicate-actions">
             <button
               class="btn danger duplicate-remove-btn"
-              :disabled="removingGroupKey === group.transactions[0].id"
+              :disabled="removingGroupKey === groupKey(group)"
               @click="removeReimbursementGroup(group)"
             >
-              {{ removingGroupKey === group.transactions[0].id ? 'Suppression…' : `Supprimer les ${group.transactions.length} transactions` }}
+              {{ removingGroupKey === groupKey(group) ? 'Suppression…' : `Supprimer les ${group.transactions.length} transactions` }}
             </button>
             <button
               class="btn secondary duplicate-not-duplicate-btn"
-              :disabled="markingGroupKey === group.transactions[0].id"
+              :disabled="markingGroupKey === groupKey(group)"
               @click="markGroupNotDuplicate(group)"
             >
-              {{ markingGroupKey === group.transactions[0].id ? 'Marquage…' : 'Ignorer' }}
+              {{ markingGroupKey === groupKey(group) ? 'Marquage…' : 'Ignorer' }}
             </button>
           </div>
         </div>
       </div>
     </div>
 
-    <div v-if="!certainGroups.length && !probableGroups.length && !reimbursementGroups.length" class="empty-state">
+    <div v-if="!hasAnyGroup" class="empty-state">
       Aucun doublon détecté pour l'instant.
     </div>
     </template>
@@ -206,77 +206,46 @@
  *   déjà être catégorisée) : suppression ligne par ligne, l'utilisateur
  *   identifie lui-même laquelle garder ;
  * - remboursements : paire dépense/remboursement, supprimée entière ou ignorée.
- * On ne décide jamais automatiquement laquelle garder. Pas de confirmation :
- * le bandeau « Annuler » rattrape un clic sur le mauvais groupe ou la mauvaise ligne.
+ * Pas de confirmation : le bandeau « Annuler » rattrape un clic sur le mauvais
+ * groupe ou la mauvaise ligne (actions : services/duplicateActions.js).
  */
 import { ref, computed, onMounted } from 'vue'
-import { TransactionsAPI, PayeesAPI } from '../services/api'
-import { notify, askText } from '../services/feedback'
+import { TransactionsAPI } from '../services/api'
 import { alertApiError } from '../services/errors'
 import { dataStore } from '../services/dataStore'
-import { formatAmount, formatDate, pluralize } from '../services/format'
-import { deleteLabel, keeperId, patternSuggestionFor, patternWithLabel, splitDuplicateGroups } from '../services/duplicateGroups'
+import { onReconnect } from '../services/reconnect'
+import { formatAmount, formatDate } from '../services/format'
+import { deleteLabel, groupKey, keeperId, splitDuplicateGroups } from '../services/duplicateGroups'
+import { useDuplicateActions } from '../services/duplicateActions'
 import { useLastAction } from '../services/lastAction'
-import { restorationSnapshots } from '../services/undoRestore'
 import TransactionsSubNav from './TransactionsSubNav.vue'
 import UndoBar from '../components/UndoBar.vue'
 
 const groups = ref([])
-
-/**
- * Annulation de la derniere suppression (voir services/lastAction.js) : les
- * suppressions de cette page se font sans confirmation, le bandeau
- * « Annuler » rattrape un clic sur le mauvais groupe ou la mauvaise ligne.
- */
-const { lastAction, undoing, setLastAction, runLastAction } = useLastAction()
-
-/**
- * Prepare la restauration des transactions supprimees. Le groupe est ajoute
- * aux transactions du cache pour retrouver la jumelle d'un virement meme si
- * le cache n'est pas encore charge.
- */
-function prepareRestore(transactionsToDelete) {
-  const snapshots = restorationSnapshots(transactionsToDelete, [...transactionsToDelete, ...dataStore.state.transactions])
-  return async () => {
-    await TransactionsAPI.restore(snapshots)
-    await dataStore.refreshTransactions()
-    await load()
-  }
-}
 const loading = ref(false)
 const loadError = ref(false)
 const splitGroups = computed(() => splitDuplicateGroups(groups.value))
 const certainGroups = computed(() => splitGroups.value.certain)
 const probableGroups = computed(() => splitGroups.value.probable)
 const reimbursementGroups = computed(() => splitGroups.value.reimbursement)
+const hasAnyGroup = computed(() => groups.value.length > 0)
 
-// Cle de groupe (id de sa premiere transaction) actuellement en cours de
-// nettoyage, pour desactiver/etiqueter uniquement le bouton concerne.
-const removingGroupKey = ref(null)
-// Id de la transaction en cours de suppression individuelle (doublons probables).
-const removingId = ref(null)
-// Memes principes que removingGroupKey/removingId, pour le marquage "non doublon".
-const markingGroupKey = ref(null)
-const markingId = ref(null)
+/** Occurrences conservées par le bouton de chaque groupe certain, calculées une fois par chargement. */
+const keeperIds = computed(() => new Set(certainGroups.value.map(keeperId)))
 
-// Map (id -> compte) precalculee, pour eviter un scan lineaire de accounts
-// par ligne affichee (meme principe que accountsById dans Transactions.vue).
+// Index id -> objet, pour éviter un scan linéaire par ligne affichée.
 const accountsById = computed(() => new Map(dataStore.state.accounts.map(a => [a.id, a])))
+const categoriesById = computed(() => new Map(dataStore.state.categories.map(c => [c.id, c])))
+const payeesById = computed(() => new Map(dataStore.state.payees.map(p => [p.id, p])))
 
 function accountName(accountId) {
   return accountsById.value.get(accountId)?.name ?? '—'
 }
 
-// Idem pour les categories : affichees sur les doublons "probables" pour
-// aider a distinguer les deux occurrences (voir duplicate-row-category).
-const categoriesById = computed(() => new Map(dataStore.state.categories.map(c => [c.id, c])))
-
+/** Affichée sur les doublons « probables » pour aider à distinguer les occurrences. */
 function categoryName(categoryId) {
   return categoriesById.value.get(categoryId)?.name ?? 'Non catégorisé'
 }
-
-// Idem pour les tiers (voir suggestPatternUpdate ci-dessous).
-const payeesById = computed(() => new Map(dataStore.state.payees.map(p => [p.id, p])))
 
 async function load() {
   loading.value = true
@@ -291,167 +260,19 @@ async function load() {
   }
 }
 
-/**
- * Supprime des transactions d'un groupe en un clic, annulable. Si une
- * suppression échoue après d'autres (Promise.all), l'écran est resynchronisé
- * malgré tout pour ne pas afficher un état périmé.
- */
-async function removeFromGroup(group, toRemove, label, errorMessage) {
-  const undo = prepareRestore(toRemove)
-  removingGroupKey.value = group.transactions[0].id
-  try {
-    await Promise.all(toRemove.map(t => TransactionsAPI.remove(t.id)))
-    setLastAction(label, undo, { retryable: true })
-    await dataStore.refreshTransactions()
-    notify(`${label}.`)
-    await load()
-  } catch (error) {
-    alertApiError(errorMessage, error)
-    await dataStore.refreshTransactions().catch(() => {})
-    await load()
-  } finally {
-    removingGroupKey.value = null
-  }
-}
+/** Annulation de la dernière action (voir services/lastAction.js). */
+const { lastAction, undoing, setLastAction, runLastAction } = useLastAction()
 
-/**
- * Doublons certains : supprime toutes les occurrences sauf celle conservée
- * (voir keeperId). Les occurrences sont identiques (compte, date, montant,
- * tiers) : inutile de faire choisir laquelle supprimer.
- */
-function removeDuplicates(group) {
-  const keepId = keeperId(group)
-  const toRemove = group.transactions.filter(t => t.id !== keepId)
-  const label = pluralize(toRemove.length, 'doublon supprimé', 'doublons supprimés')
-  return removeFromGroup(group, toRemove, label.charAt(0).toUpperCase() + label.slice(1), 'Erreur lors de la suppression des doublons')
-}
-
-/** Annulation d'un marquage « pas un doublon » : le groupe réapparaît. */
-async function unmarkAndReload(ids) {
-  await TransactionsAPI.unmarkNotDuplicate(ids)
-  await load()
-}
-
-/**
- * Marque toutes les occurrences d'un groupe "certain" comme n'etant pas des
- * doublons (voir ServiceDoublon#markAsNotDuplicate) : le groupe entier
- * disparait ensuite de cette page, sans supprimer aucune transaction.
- */
-async function markGroupNotDuplicate(group) {
-  markingGroupKey.value = group.transactions[0].id
-  const ids = group.transactions.map(t => t.id)
-  try {
-    await TransactionsAPI.markNotDuplicate(ids)
-    notify('Groupe marqué comme non doublon.')
-    setLastAction('Groupe ignoré', () => unmarkAndReload(ids))
-    await load()
-  } catch (error) {
-    alertApiError('Erreur lors du marquage', error)
-  } finally {
-    markingGroupKey.value = null
-  }
-}
-
-/**
- * Marque une seule occurrence d'un doublon "probable" comme n'etant pas un
- * doublon : suffit a faire disparaitre tout le groupe (qui necessite au
- * moins 2 occurrences restantes, voir ServiceDoublon#findDuplicateGroups),
- * sans avoir a marquer chaque ligne separement.
- */
-async function markSingleNotDuplicate(transaction) {
-  markingId.value = transaction.id
-  try {
-    await TransactionsAPI.markNotDuplicate([transaction.id])
-    notify('Transaction marquée comme non doublon.')
-    setLastAction('Marquée comme non doublon', () => unmarkAndReload([transaction.id]))
-    await load()
-  } catch (error) {
-    alertApiError('Erreur lors du marquage', error)
-  } finally {
-    markingId.value = null
-  }
-}
-
-/**
- * Remboursements : supprime TOUT le groupe, paire dépense/remboursement
- * indissociable — supprimer l'une sans l'autre laisserait une dépense
- * fantôme (ou un remboursement sans dépense) dans l'historique. Rien à
- * apprendre pour le motif du tiers : la paire partage déjà le même tiers.
- */
-function removeReimbursementGroup(group) {
-  const count = group.transactions.length
-  return removeFromGroup(group, group.transactions, `${count} transactions supprimées`, 'Erreur lors de la suppression')
-}
-
-/**
- * Suppression ligne par ligne pour un doublon "probable" (voir groups
- * ci-dessus) : contrairement a un groupe "certain", les occurrences ne sont
- * pas interchangeables (tiers different, l'une peut deja etre categorisee et
- * l'autre non) — c'est pourquoi il y a un bouton par ligne plutot qu'un seul
- * bouton par groupe. Pas de confirm() : l'utilisateur a deja choisi la bonne
- * ligne en la regardant (compte/tiers/categorie affiches), et cette page se
- * parcourt souvent d'une traite.
- */
-async function removeSingle(transaction, group) {
-  removingId.value = transaction.id
-  const undo = prepareRestore([transaction])
-  let deleted = false
-  try {
-    await TransactionsAPI.remove(transaction.id)
-    deleted = true
-    setLastAction('Transaction supprimée', undo, { retryable: true })
-    notify('Transaction supprimée.')
-    try {
-      await suggestPatternUpdate(transaction, group)
-    } catch (error) {
-      alertApiError('Transaction supprimée, mais le motif du tiers n’a pas pu être mis à jour', error)
-    }
-  } catch (error) {
-    alertApiError('Erreur lors de la suppression', error)
-  } finally {
-    if (deleted) {
-      try {
-        await dataStore.refreshTransactions()
-        await load()
-      } catch (error) {
-        alertApiError('Transaction supprimée, mais le rafraîchissement a échoué', error)
-      }
-    }
-    removingId.value = null
-  }
-}
-
-/**
- * Après suppression d'une occurrence de doublon probable, propose d'ajouter
- * son libellé au motif du tiers de l'occurrence conservée (voir
- * patternSuggestionFor). La fenêtre affiche le motif actuel, modifiable (ex :
- * pour le raccourcir) ; le libellé est ajouté à la fin. Annuler ne modifie rien.
- */
-async function suggestPatternUpdate(deletedTransaction, group) {
-  const suggestion = patternSuggestionFor(deletedTransaction, group, payeesById.value)
-  if (!suggestion) return
-  const { payee, label } = suggestion
-
-  const editedPattern = await askText(
-    `Motif du tiers « ${payee.name} ». Le libellé de la transaction supprimée sera ajouté à la fin.`,
-    payee.pattern || '',
-    { title: 'Mettre à jour le motif du tiers', placeholder: 'Motif de reconnaissance' }
-  )
-  if (editedPattern === null) return // saisie annulée
-
-  const newPattern = patternWithLabel(editedPattern, label)
-  if (!newPattern) return
-
-  await PayeesAPI.update(payee.id, {
-    name: payee.name,
-    pattern: newPattern,
-    amount: payee.amount,
-    categoryId: payee.categoryId
-  })
-  await dataStore.refreshPayees()
-}
+const {
+  removingGroupKey, removingId, markingGroupKey, markingId,
+  removeDuplicates, removeReimbursementGroup, removeSingle,
+  markGroupNotDuplicate, markSingleNotDuplicate
+} = useDuplicateActions({ load, setLastAction, payeesById })
 
 onMounted(load)
+
+/** Serveur de nouveau joignable (voir services/reconnect.js) : la liste en échec se recharge d'elle-même. */
+onReconnect(() => dataStore.state.loadFailed, () => { if (loadError.value) load() })
 </script>
 
 <style scoped>

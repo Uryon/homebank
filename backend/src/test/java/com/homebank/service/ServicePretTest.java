@@ -2,11 +2,13 @@ package com.homebank.service;
 
 import com.homebank.dto.LigneAmortissementDTO;
 import com.homebank.dto.PretDTO;
+import com.homebank.mapper.MappeurPret;
 import com.homebank.model.Pret;
 import com.homebank.repository.DepotPret;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -24,10 +26,9 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
- * Verifie ServicePret, qui n'etait couvert par aucun test jusqu'ici : le
- * calcul de l'echeancier d'amortissement (interets/capital/capital restant
- * du mois par mois) et son ajustement de la derniere echeance pour tomber
- * pile a zero, sans lequel des ecarts d'arrondi s'accumuleraient sur 15-25 ans.
+ * Verifie ServicePret : validation et normalisation des prets saisis,
+ * creation, modification et suppression. Les calculs d'echeancier sont
+ * couverts par CalculEcheancierTest.
  */
 @ExtendWith(MockitoExtension.class)
 class ServicePretTest {
@@ -39,7 +40,7 @@ class ServicePretTest {
 
     @BeforeEach
     void setUp() {
-        service = new ServicePret(loanRepository);
+        service = new ServicePret(loanRepository, new MappeurPret());
     }
 
     private static Pret pret(String principal, String annualRate, int termMonths,
@@ -57,7 +58,7 @@ class ServicePretTest {
     void findById_leveNoSuchElementExceptionSiLePretEstIntrouvable() {
         when(loanRepository.findById(99L)).thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> service.findById(99L)).isInstanceOf(java.util.NoSuchElementException.class);
+        assertThatThrownBy(() -> service.findById(99L)).isInstanceOf(NoSuchElementException.class);
     }
 
     @Test
@@ -74,7 +75,7 @@ class ServicePretTest {
                 .build();
         when(loanRepository.save(any(Pret.class))).thenAnswer(inv -> inv.getArgument(0));
 
-        Pret result = service.create(payload);
+        PretDTO result = service.create(payload);
 
         assertThat(result.getName()).isEqualTo("Pret immobilier");
         assertThat(result.getPrincipal()).isEqualByComparingTo("200000.00");
@@ -99,7 +100,7 @@ class ServicePretTest {
     void create_enregistreLesValeursTellesQueLaBaseLesConserve() {
         when(loanRepository.save(any(Pret.class))).thenAnswer(inv -> inv.getArgument(0));
 
-        Pret saved = service.create(validPayload()
+        PretDTO saved = service.create(validPayload()
                 .name("  Pret immobilier  ")
                 .principal(new BigDecimal("200000.005"))
                 .annualRate(new BigDecimal("3.2504"))
@@ -190,7 +191,7 @@ class ServicePretTest {
                 .monthlyPayment(new BigDecimal("500.00"))
                 .build();
 
-        Pret result = service.update(1L, payload);
+        PretDTO result = service.update(1L, payload);
 
         assertThat(result.getName()).isEqualTo("Nouveau nom");
     }
@@ -205,53 +206,6 @@ class ServicePretTest {
         PretDTO payload = validPayload().monthlyPayment(new BigDecimal("500.00")).build();
 
         assertThatThrownBy(() -> service.update(1L, payload)).isInstanceOf(IllegalArgumentException.class);
-    }
-
-    // --- computeSchedule : calcul mois par mois ---
-
-    @Test
-    void computeSchedule_calculeInteretsEtCapitalRembourseSurLaPremiereEcheance() {
-        // 1000.00 a 12%/an -> 1% par mois -> interets du 1er mois = 10.00
-        Pret loan = pret("1000.00", "12.000", 12, LocalDate.of(2026, 1, 1), "100.00");
-
-        List<LigneAmortissementDTO> schedule = service.computeSchedule(loan);
-
-        LigneAmortissementDTO row = schedule.getFirst();
-        assertThat(row.getInterest()).isEqualByComparingTo("10.00");
-        assertThat(row.getPrincipal()).isEqualByComparingTo("90.00");
-        assertThat(row.getRemainingBalance()).isEqualByComparingTo("910.00");
-        assertThat(row.getPayment()).isEqualByComparingTo("100.00");
-    }
-
-    @Test
-    void computeSchedule_ajusteLaDerniereEcheancePourTomberPileAZeroEtArreteLeSoldeAZero() {
-        // Taux 0% pour isoler l'ajustement de la derniere echeance : 1000.00
-        // rembourse par mensualites de 300.00, la 4e depasserait le capital
-        // restant (100.00) si elle n'etait pas ecretee.
-        Pret loan = pret("1000.00", "0.000", 10, LocalDate.of(2026, 1, 1), "300.00");
-
-        List<LigneAmortissementDTO> schedule = service.computeSchedule(loan);
-
-        // La boucle s'arrete des que le capital est solde, meme si termMonths=10.
-        assertThat(schedule).hasSize(4);
-        LigneAmortissementDTO derniere = schedule.get(3);
-        assertThat(derniere.getPayment()).isEqualByComparingTo("100.00");
-        assertThat(derniere.getPrincipal()).isEqualByComparingTo("100.00");
-        assertThat(derniere.getRemainingBalance()).isEqualByComparingTo("0.00");
-    }
-
-    @Test
-    void computeSchedule_soldeLeCapitalRestantALaDerniereEcheancePrevue() {
-        // Taux 0% : 1000.00 en 4 mois par mensualites de 249.00 (au lieu de
-        // 250.00) laissait 4.00 de capital restant du a la fin du pret.
-        Pret loan = pret("1000.00", "0.000", 4, LocalDate.of(2026, 1, 1), "249.00");
-
-        List<LigneAmortissementDTO> schedule = service.computeSchedule(loan);
-
-        assertThat(schedule).hasSize(4);
-        LigneAmortissementDTO derniere = schedule.get(3);
-        assertThat(derniere.getPayment()).isEqualByComparingTo("253.00");
-        assertThat(derniere.getRemainingBalance()).isEqualByComparingTo("0.00");
     }
 
     @Test
@@ -284,12 +238,15 @@ class ServicePretTest {
                 .monthlyPayment(new BigDecimal("100.00"))
                 .build();
 
-        Pret saved = service.create(payload);
-        List<LigneAmortissementDTO> schedule = service.computeSchedule(saved);
+        PretDTO saved = service.create(payload);
+        ArgumentCaptor<Pret> enregistre = ArgumentCaptor.forClass(Pret.class);
+        verify(loanRepository).save(enregistre.capture());
+        List<LigneAmortissementDTO> schedule = CalculEcheancier.computeSchedule(enregistre.getValue());
 
         assertThat(saved.getAnnualRate()).isEqualByComparingTo("0");
+        assertThat(saved.getTotalInterest()).isEqualByComparingTo("0");
         assertThat(schedule).hasSize(120);
-        assertThat(service.totalInterest(schedule)).isEqualByComparingTo("0");
+        assertThat(CalculEcheancier.totalInterest(schedule)).isEqualByComparingTo("0");
         assertThat(schedule.get(119).getRemainingBalance()).isEqualByComparingTo("0");
         assertThat(schedule).allSatisfy(row -> assertThat(row.getPayment()).isEqualByComparingTo("100.00"));
     }
@@ -299,6 +256,10 @@ class ServicePretTest {
         PretDTO sansNom = validPayload().name("   ").build();
         PretDTO tauxNegatif = validPayload().annualRate(new BigDecimal("-1.5")).build();
         PretDTO sansDate = validPayload().startDate(null).build();
+        PretDTO sansTaux = validPayload().annualRate(null).build();
+        assertThatThrownBy(() -> service.create(sansTaux))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Le taux annuel est obligatoire (0 pour un prêt sans intérêts).");
         assertThatThrownBy(() -> service.create(sansNom))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("Le nom du prêt est obligatoire.");
@@ -321,83 +282,6 @@ class ServicePretTest {
     }
 
     @Test
-    void computeSchedule_marquePaidSelonQueLEcheanceEstDejaPasseeOuFuture() {
-        LocalDate today = LocalDate.now();
-        // Demarre il y a 2 mois : les echeances des mois 1 (il y a 2 mois) et
-        // 2 (il y a 1 mois) sont donc passees, celle du mois 4 (dans 1 mois) future.
-        Pret loan = pret("1000.00", "0.000", 4, today.minusMonths(2), "100.00");
-
-        List<LigneAmortissementDTO> schedule = service.computeSchedule(loan);
-
-        assertThat(schedule.getFirst().isPaid()).isTrue();
-        assertThat(schedule.get(1).isPaid()).isTrue();
-        assertThat(schedule.get(3).isPaid()).isFalse();
-    }
-
-    // --- indicateurs derives de l'echeancier ---
-
-    private static LigneAmortissementDTO ligne(int month, LocalDate date, String interest, String remaining, boolean paid) {
-        return LigneAmortissementDTO.builder()
-                .month(month)
-                .date(date)
-                .interest(new BigDecimal(interest))
-                .remainingBalance(new BigDecimal(remaining))
-                .paid(paid)
-                .build();
-    }
-
-    @Test
-    void currentRemainingBalance_renvoieLeSoldeDeLaDerniereEcheanceDejaPayee() {
-        Pret loan = pret("1000.00", "0.000", 3, LocalDate.of(2020, 1, 1), "300.00");
-        List<LigneAmortissementDTO> schedule = List.of(
-                ligne(1, LocalDate.of(2020, 1, 1), "0.00", "700.00", true),
-                ligne(2, LocalDate.of(2020, 2, 1), "0.00", "400.00", true),
-                ligne(3, LocalDate.of(2020, 3, 1), "0.00", "100.00", false)
-        );
-
-        BigDecimal result = service.currentRemainingBalance(loan, schedule);
-
-        assertThat(result).isEqualByComparingTo("400.00");
-    }
-
-    @Test
-    void currentRemainingBalance_renvoieLeCapitalInitialSiAucuneEcheanceEncorePayee() {
-        Pret loan = pret("1000.00", "0.000", 2, LocalDate.now().plusYears(1), "500.00");
-        List<LigneAmortissementDTO> schedule = List.of(
-                ligne(1, LocalDate.now().plusYears(1), "0.00", "500.00", false)
-        );
-
-        BigDecimal result = service.currentRemainingBalance(loan, schedule);
-
-        assertThat(result).isEqualByComparingTo("1000.00");
-    }
-
-    @Test
-    void totalInterest_sommeLesInteretsDeToutesLesEcheances() {
-        List<LigneAmortissementDTO> schedule = List.of(
-                ligne(1, LocalDate.of(2020, 1, 1), "10.00", "900.00", true),
-                ligne(2, LocalDate.of(2020, 2, 1), "9.00", "800.00", true)
-        );
-
-        assertThat(service.totalInterest(schedule)).isEqualByComparingTo("19.00");
-    }
-
-    @Test
-    void payoffDate_renvoieLaDateDeLaDerniereEcheance() {
-        List<LigneAmortissementDTO> schedule = List.of(
-                ligne(1, LocalDate.of(2020, 1, 1), "10.00", "900.00", true),
-                ligne(2, LocalDate.of(2020, 2, 1), "9.00", "0.00", true)
-        );
-
-        assertThat(service.payoffDate(schedule)).isEqualTo(LocalDate.of(2020, 2, 1));
-    }
-
-    @Test
-    void payoffDate_renvoieNullSiLEcheancierEstVide() {
-        assertThat(service.payoffDate(List.of())).isNull();
-    }
-
-    @Test
     void delete_pretExistant_estSupprime() {
         Pret loan = new Pret();
         when(loanRepository.findById(1L)).thenReturn(Optional.of(loan));
@@ -413,11 +297,5 @@ class ServicePretTest {
 
         assertThatThrownBy(() -> service.delete(99L)).isInstanceOf(NoSuchElementException.class);
         verify(loanRepository, never()).delete(any(Pret.class));
-    }
-
-    @Test
-    void euros_formatFrancaisAvecEspaceDesMilliers() {
-        assertThat(ServicePret.euros(new BigDecimal("1134.4"))).isEqualTo("1 134,40 €");
-        assertThat(ServicePret.euros(new BigDecimal("250"))).isEqualTo("250,00 €");
     }
 }

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { bulkTouchedFields, bulkUpdatePayload, countTouchedFields, emptyBulkForm } from './bulkEdit'
+import { bulkTouchedFields, bulkUndoPayload, bulkUpdatePayload, countTouchedFields, emptyBulkForm } from './bulkEdit'
 
 describe('bulkTouchedFields', () => {
   it('ne marque aucun champ sur un formulaire vierge', () => {
@@ -45,5 +45,22 @@ describe('bulkUpdatePayload', () => {
       validatedProvided: true,
       validated: false
     })
+  })
+})
+
+describe('bulkUndoPayload', () => {
+  it('désigne le tiers d’origine par son id pour le remettre à l’identique', () => {
+    const before = { payee: 'Bouygues', payeeId: 5, exceptional: false }
+    expect(bulkUndoPayload(7, { payee: true }, before)).toEqual({
+      ids: [7],
+      payeeProvided: true,
+      payee: 'Bouygues',
+      payeeId: 5
+    })
+  })
+
+  it('ne transmet pas d’id de tiers quand le tiers n’a pas été modifié ou qu’il n’y en avait pas', () => {
+    expect(bulkUndoPayload(7, { exceptional: true }, { payeeId: 5, exceptional: false })).not.toHaveProperty('payeeId')
+    expect(bulkUndoPayload(7, { payee: true }, { payee: null, payeeId: null })).not.toHaveProperty('payeeId')
   })
 })

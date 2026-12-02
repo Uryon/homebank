@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
-import { findPayeeByName, labelToPatternSegment, matchesPatternField, splitPatternSegments } from './payee'
+import { reactive } from 'vue'
+import { findPayeeByName, indexPayeesByName, labelToPatternSegment, matchPayeeSuggestions, matchesPatternField, payeeSuggestionIndex, splitPatternSegments } from './payee'
 
 describe('labelToPatternSegment', () => {
   it('garde un libellé avec point-virgule en un seul motif', () => {
@@ -143,5 +144,45 @@ describe('matchesPatternField (miroir du backend)', () => {
   it('traite un motif avec étoiles de début et de fin comme le même motif sans elles', () => {
     expect(matchesPatternField('*Carrefour*Paris*', 'CB CARREFOUR MARKET PARIS 15')).toBe(true)
     expect(matchesPatternField('*Carrefour*Paris*', 'Paris Carrefour')).toBe(false)
+    expect(matchesPatternField('***', 'N’importe quel libellé')).toBe(true)
+  })
+})
+
+describe('indexPayeesByName', () => {
+  it('regroupe les homonymes sous le nom normalisé et ignore les tiers sans nom', () => {
+    const bouygues10 = { id: 1, name: 'Bouygues', amount: 10 }
+    const bouygues20 = { id: 2, name: ' bouygues ', amount: 20 }
+    const index = indexPayeesByName([bouygues10, bouygues20, { id: 3, name: null }])
+
+    expect([...index.keys()]).toEqual(['bouygues'])
+    expect(index.get('bouygues')).toEqual([bouygues10, bouygues20])
+    expect(findPayeeByName(index, 'BOUYGUES', -20)).toBe(bouygues20)
+  })
+})
+
+describe('suggestions de tiers (PayeeAutocomplete)', () => {
+  const payees = [
+    { id: 1, name: 'Écolé' }, { id: 2, name: 'Bouygues' }, { id: 3, name: 'Bouygues' },
+    { id: 4, name: 'amazon' }, { id: 5, name: '' }, { id: 6, name: 'Carrefour' }
+  ]
+
+  it('dédoublonne, ignore les noms vides et trie à la française', () => {
+    expect(payeeSuggestionIndex(payees).map(e => e.name)).toEqual(['amazon', 'Bouygues', 'Carrefour', 'Écolé'])
+  })
+
+  it('calcule une seule fois par liste, y compris à travers un proxy réactif', () => {
+    const list = [...payees]
+    const index = payeeSuggestionIndex(list)
+    expect(payeeSuggestionIndex(list)).toBe(index)
+    expect(payeeSuggestionIndex(reactive({ list }).list)).toBe(index)
+    expect(payeeSuggestionIndex([...payees])).not.toBe(index)
+  })
+
+  it('garde les premiers noms trouvés et compte toutes les correspondances', () => {
+    const index = payeeSuggestionIndex(payees)
+    expect(matchPayeeSuggestions(index, '', 2)).toEqual({ names: ['amazon', 'Bouygues'], total: 4 })
+    expect(matchPayeeSuggestions(index, 'ECOLE', 30)).toEqual({ names: ['Écolé'], total: 1 })
+    expect(matchPayeeSuggestions(index, 'ou', 30)).toEqual({ names: ['Bouygues', 'Carrefour'], total: 2 })
+    expect(matchPayeeSuggestions(index, 'zzz', 30)).toEqual({ names: [], total: 0 })
   })
 })

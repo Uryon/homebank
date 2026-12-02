@@ -4,8 +4,13 @@ import { askConfirm, notify } from './feedback'
 import { alertApiError } from './errors'
 import { dataStore } from './dataStore'
 import { pluralize } from './format'
-import { bulkTouchedFields, bulkUpdatePayload } from './bulkEdit'
+import { bulkTouchedFields, bulkUndoPayload, bulkUpdatePayload } from './bulkEdit'
 import { previousTransactionPayload, runOnePerPayee } from './undoRestore'
+
+/** Objet d'une confirmation : « la transaction… » pour une seule, « les N transactions… » sinon. */
+function theOneOrCount(count, single, plural) {
+  return count === 1 ? single : `les ${count} ${plural}`
+}
 
 /**
  * Actions de masse de la page Transactions, toutes annulables : validation
@@ -72,7 +77,7 @@ export function useTransactionBulkActions({
         await runOnePerPayee(
           previousSnapshots,
           ({ before }) => (touchedFields.payee ? before.payee : null),
-          ({ id, before }) => TransactionsAPI.bulkUpdate(bulkUpdatePayload([id], touchedFields, before))
+          ({ id, before }) => TransactionsAPI.bulkUpdate(bulkUndoPayload(id, touchedFields, before))
         )
         await load()
       })
@@ -95,7 +100,8 @@ export function useTransactionBulkActions({
    */
   async function validateAll() {
     if (pendingCount.value === 0) return
-    if (!(await askConfirm(`Valider ${pendingCount.value === 1 ? 'la transaction' : `les ${pendingCount.value} transactions`} en attente${pendingScopeLabel.value} ?`))) return
+    const target = theOneOrCount(pendingCount.value, 'la transaction', 'transactions')
+    if (!(await askConfirm(`Valider ${target} en attente${pendingScopeLabel.value} ?`))) return
     validating.value = true
     // Même périmètre que pendingCount (compte filtré ou tous les comptes, voir
     // ServiceTransaction#validateAllPending). L'annulation remet ces ids en
@@ -125,7 +131,8 @@ export function useTransactionBulkActions({
   /** Supprime d'un coup toutes les transactions en attente de validation, sans passer par la selection manuelle. */
   async function deletePending() {
     if (pendingCount.value === 0) return
-    if (!(await askConfirm(`Supprimer ${pendingCount.value === 1 ? 'la transaction non validée' : `les ${pendingCount.value} transactions non validées`}${pendingScopeLabel.value} ?`))) return
+    const target = theOneOrCount(pendingCount.value, 'la transaction non validée', 'transactions non validées')
+    if (!(await askConfirm(`Supprimer ${target}${pendingScopeLabel.value} ?`))) return
     deletingPending.value = true
     // Même périmètre que pendingCount et validateAll ci-dessus (voir
     // ServiceSuppressionTransaction#deleteAllPending) ; snapshotsBeforeDeletion retrouve la
@@ -133,18 +140,22 @@ export function useTransactionBulkActions({
     const pendingTransactions = transactions.value.filter(t => !t.validated)
     const candidateSnapshots = snapshotsBeforeDeletion(pendingTransactions)
     try {
-      await TransactionsAPI.removePending(filterAccount.value ?? undefined)
+      // Un côté de virement en attente dont la jumelle est déjà validée est
+      // ignoré par le backend : seuls les ids renvoyés (jumelles comprises)
+      // sont restaurables, sinon l'annulation recréerait une transaction
+      // jamais supprimée. Lus dans la réponse et non dans la liste rechargée,
+      // restée périmée si ce rechargement échoue (voir refreshAfterSavedAction).
+      const { deletedIds = [] } = await TransactionsAPI.removePending(filterAccount.value ?? undefined)
+      const deleted = new Set(deletedIds)
+      dataStore.hideDeletedTransactions(deletedIds)
       await load()
-      notify('Transactions en attente supprimées.', 'success')
-      // Un cote de virement en attente dont la jumelle est deja validee est
-      // ignore par le backend (voir ServiceSuppressionTransaction#deleteAllPending) : il
-      // est donc toujours present apres le rechargement, et ne doit pas etre
-      // "restaure" (il n'a jamais ete supprime, ca creerait un doublon). Lu
-      // dans `transactions`, rechargee par load() que le compte soit filtre
-      // ou non.
-      const stillPresentIds = new Set(transactions.value.map(t => t.id))
-      const snapshots = candidateSnapshots.filter(t => !stillPresentIds.has(t.id))
-      const actuallyDeletedCount = pendingTransactions.filter(t => !stillPresentIds.has(t.id)).length
+      const actuallyDeletedCount = pendingTransactions.filter(t => deleted.has(t.id)).length
+      if (!actuallyDeletedCount) {
+        notify('Aucune transaction supprimée : un virement en attente dont l’autre côté est validé se supprime depuis sa ligne.', 'warning', 6000)
+        return
+      }
+      notify(`${pluralize(actuallyDeletedCount, 'transaction supprimée', 'transactions supprimées')}.`, 'success')
+      const snapshots = candidateSnapshots.filter(t => deleted.has(t.id))
       offerRestore(`Suppression de ${pluralize(actuallyDeletedCount, 'transaction', 'transactions')}`, snapshots)
     } catch (e) {
       alertApiError('Erreur lors de la suppression des transactions en attente', e)
@@ -158,7 +169,8 @@ export function useTransactionBulkActions({
   /** Supprime d'un coup toutes les transactions actuellement cochees (voir selectedIds). */
   async function deleteSelected() {
     if (!selectedIds.value.size) return
-    if (!(await askConfirm(`Supprimer ${selectedIds.value.size === 1 ? 'la transaction sélectionnée' : `les ${selectedIds.value.size} transactions sélectionnées`} ?`))) return
+    const target = theOneOrCount(selectedIds.value.size, 'la transaction sélectionnée', 'transactions sélectionnées')
+    if (!(await askConfirm(`Supprimer ${target} ?`))) return
     deletingSelection.value = true
     const ids = Array.from(selectedIds.value)
     const selectedTransactions = selectedRows()

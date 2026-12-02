@@ -25,6 +25,8 @@ import java.util.Collections;
 import java.util.List;
 import java.util.NoSuchElementException;
 import java.util.Set;
+import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 @Service
@@ -86,7 +88,7 @@ public class ServiceTransaction {
 
     // Transactionnel : applyPayload peut creer un tiers a la volee, qui ne doit
     // pas survivre seul si l'enregistrement echoue. Le nettoyage de l'ancien
-    // tiers n'a lieu qu'apres le commit (voir prunePayeesAfterCommit).
+    // tiers n'a lieu qu'apres le commit (voir ElagageTiersOrphelins#apresCommit).
     @Transactional
     public TransactionDTO update(Long id, TransactionDTO payload) {
         Transaction existing = findEntityById(id);
@@ -160,8 +162,38 @@ public class ServiceTransaction {
         }
 
         BigDecimal totalAmount = original.getAmount();
-        // Arrondi AVANT le calcul de la 2e partie : la base arrondit chaque
-        // montant, et 10,005 + 9,995 y devenait 10,01 + 10,00 pour 20,00 d'origine.
+        BigDecimal firstAmount = firstPartAmount(payload, totalAmount);
+        BigDecimal secondAmount = totalAmount.subtract(firstAmount);
+
+        // Garde le montant du releve pour la detection de doublons a l'import
+        // (voir Transaction#splitFromAmount) ; une 2e division conserve celui
+        // de la toute premiere.
+        if (original.getSplitFromAmount() == null) {
+            original.setSplitFromAmount(totalAmount);
+        }
+        original.setAmount(firstAmount);
+        original.setCategory(categoryOrNull(payload.getFirstCategoryId()));
+        original.setMemo(sanitizeMemo(payload.getFirstMemo()));
+
+        Transaction second = secondPartOf(original, secondAmount);
+        second.setCategory(categoryOrNull(payload.getSecondCategoryId()));
+        second.setMemo(sanitizeMemo(payload.getSecondMemo()));
+
+        Transaction savedOriginal = transactionRepository.save(original);
+        Transaction savedSecond = transactionRepository.save(second);
+
+        log.info("Transaction {} divisee en deux : {} et {}", id, savedOriginal.getId(), savedSecond.getId());
+
+        return List.of(transactionMapper.toDTO(savedOriginal), transactionMapper.toDTO(savedSecond));
+    }
+
+    /**
+     * Montant de la 1re partie d'une division, arrondi au centime AVANT le
+     * calcul de la 2e : la base arrondit chaque montant, et 10,005 + 9,995 y
+     * devenait 10,01 + 10,00 pour 20,00 d'origine. Non nul, du meme signe que
+     * le montant d'origine et strictement inferieur en valeur absolue.
+     */
+    private static BigDecimal firstPartAmount(DemandeDivisionDTO payload, BigDecimal totalAmount) {
         BigDecimal firstAmount = Montant.auCentime(payload.getFirstAmount(), "Le montant de la 1re partie");
         if (firstAmount == null || firstAmount.signum() == 0) {
             throw new IllegalArgumentException("Le montant de la 1re partie est obligatoire et ne peut pas être nul.");
@@ -173,40 +205,21 @@ public class ServiceTransaction {
             throw new IllegalArgumentException(
                     "Le montant de la 1re partie doit être strictement inférieur, en valeur absolue, au montant d'origine.");
         }
-        BigDecimal secondAmount = totalAmount.subtract(firstAmount);
+        return firstAmount;
+    }
 
-        // Garde le montant du releve pour la detection de doublons a l'import
-        // (voir Transaction#splitFromAmount) ; une 2e division conserve celui
-        // de la toute premiere.
-        if (original.getSplitFromAmount() == null) {
-            original.setSplitFromAmount(totalAmount);
-        }
-        original.setAmount(firstAmount);
-        original.setCategory(payload.getFirstCategoryId() != null
-                ? categoryService.findById(payload.getFirstCategoryId())
-                : null);
-        original.setMemo(sanitizeMemo(payload.getFirstMemo()));
-
+    /** 2e partie d'une division : memes compte, date, tiers, mode de paiement, statut et marqueurs que l'originale. */
+    private static Transaction secondPartOf(Transaction original, BigDecimal amount) {
         Transaction second = new Transaction();
         second.setAccount(original.getAccount());
         second.setDate(original.getDate());
-        second.setAmount(secondAmount);
+        second.setAmount(amount);
         second.setPayee(original.getPayee());
-        second.setCategory(payload.getSecondCategoryId() != null
-                ? categoryService.findById(payload.getSecondCategoryId())
-                : null);
-        second.setMemo(sanitizeMemo(payload.getSecondMemo()));
         second.setPaymentMode(original.getPaymentMode());
         second.setValidated(original.isValidated());
         second.setPeriodicExpense(original.isPeriodicExpense());
         second.setExceptional(original.isExceptional());
-
-        Transaction savedOriginal = transactionRepository.save(original);
-        Transaction savedSecond = transactionRepository.save(second);
-
-        log.info("Transaction {} divisee en deux : {} et {}", id, savedOriginal.getId(), savedSecond.getId());
-
-        return List.of(transactionMapper.toDTO(savedOriginal), transactionMapper.toDTO(savedSecond));
+        return second;
     }
 
     /**
@@ -265,11 +278,11 @@ public class ServiceTransaction {
         if (payload.isPayeeProvided() && payload.getPayee() != null) {
             LongueurTexte.verifier(payload.getPayee().trim(), "Le nom du tiers");
         }
-        Categorie category = payload.isCategoryIdProvided() && payload.getCategoryId() != null
-                ? categoryService.findById(payload.getCategoryId())
-                : null;
+        Categorie category = payload.isCategoryIdProvided() ? categoryOrNull(payload.getCategoryId()) : null;
+        // Tiers designe par son id (annulation, restauration d'une fusion) :
+        // jamais repasse par les motifs, recree a l'identique s'il a disparu.
         Tiers payeeById = payload.isPayeeProvided() && payload.getPayeeId() != null
-                ? payeeService.findEntityById(payload.getPayeeId())
+                ? payeeService.findOrRecreate(payload.getPayeeId(), payload.getPayee())
                 : null;
 
         List<Transaction> transactions = transactionRepository.findAllByIdWithTransferTransaction(ids);
@@ -369,7 +382,7 @@ public class ServiceTransaction {
                 : null;
     }
 
-    /** Affecte le tiers a la transaction ; releve l'ancien tiers s'il change (voir prunePayeesAfterCommit). */
+    /** Affecte le tiers a la transaction ; releve l'ancien tiers s'il change (voir ElagageTiersOrphelins#apresCommit). */
     private static void replacePayee(Transaction t, Tiers resolvedPayee, List<Tiers> orphanCandidates) {
         Tiers previousPayee = t.getPayee();
         t.setPayee(resolvedPayee);
@@ -408,27 +421,29 @@ public class ServiceTransaction {
      */
     @Transactional
     public TransactionDTO toggleValidated(Long id) {
-        Transaction t = findEntityById(id);
-        setValidatedWithTransferTwin(t, !t.isValidated());
-        log.info("Transaction {} {}", id, t.isValidated() ? "validee" : "remise en attente");
-        return transactionMapper.toDTO(transactionRepository.save(t));
+        return toggle(id, t -> setValidatedWithTransferTwin(t, !t.isValidated()),
+                t -> t.isValidated() ? "validee" : "remise en attente");
     }
 
     /** Bascule le statut "depense periodique" d'une transaction. */
     @Transactional
     public TransactionDTO togglePeriodicExpense(Long id) {
-        Transaction t = findEntityById(id);
-        t.setPeriodicExpense(!t.isPeriodicExpense());
-        log.info("Transaction {} {} comme depense periodique", id, t.isPeriodicExpense() ? "marquee" : "retiree");
-        return transactionMapper.toDTO(transactionRepository.save(t));
+        return toggle(id, t -> t.setPeriodicExpense(!t.isPeriodicExpense()),
+                t -> (t.isPeriodicExpense() ? "marquee" : "retiree") + " comme depense periodique");
     }
 
     /** Bascule le statut "exceptionnelle" (exclue des tableaux de bord) d'une transaction. */
     @Transactional
     public TransactionDTO toggleExceptional(Long id) {
+        return toggle(id, t -> t.setExceptional(!t.isExceptional()),
+                t -> (t.isExceptional() ? "marquee" : "retiree") + " comme exceptionnelle");
+    }
+
+    /** Applique une bascule a la transaction, journalise son nouvel etat (`etat`) et l'enregistre. */
+    private TransactionDTO toggle(Long id, Consumer<Transaction> bascule, Function<Transaction, String> etat) {
         Transaction t = findEntityById(id);
-        t.setExceptional(!t.isExceptional());
-        log.info("Transaction {} {} comme exceptionnelle", id, t.isExceptional() ? "marquee" : "retiree");
+        bascule.accept(t);
+        log.info("Transaction {} {}", id, etat.apply(t));
         return transactionMapper.toDTO(transactionRepository.save(t));
     }
 
@@ -507,7 +522,7 @@ public class ServiceTransaction {
             LongueurTexte.verifier(payeeText.trim(), "Le nom du tiers");
         }
         boolean realPayeeText = payeeText != null && !payeeText.isBlank() && !payeeText.equals(computedLabel);
-        transaction.setPayee(realPayeeText ? resolveEnteredPayee(transaction, payeeText, amount) : null);
+        transaction.setPayee(realPayeeText ? resolveEnteredPayee(transaction, payload, amount) : null);
 
         transaction.setMemo(sanitizeMemo(payload.getMemo()));
         transaction.setPaymentMode(paymentModeOrNone(payload.getPaymentMode()));
@@ -523,24 +538,33 @@ public class ServiceTransaction {
         // volontairement la categorie d'une transaction deja categorisee (le
         // champ CategoryAutocomplete a un bouton dedie pour ca). Le
         // pre-remplissage depuis la categorie par defaut du tiers (voir
-        // Tiers#category) reste gere cote FRONTEND uniquement (voir
-        // Transactions.vue#applyDefaultCategoryFromPayee et son equivalent
-        // dans TransactionRow.vue) : le reappliquer ici aussi ecrasait
+        // Tiers#category) reste gere cote FRONTEND uniquement (voir le watch
+        // du tiers dans TransactionRow.vue et TransactionCreateModal.vue) :
+        // le reappliquer ici aussi ecrasait
         // silencieusement toute tentative de l'utilisateur de rendre une
         // transaction non categorisee des que son tiers avait une categorie
         // par defaut.
-        transaction.setCategory(payload.getCategoryId() != null
-                ? categoryService.findById(payload.getCategoryId())
-                : null);
+        transaction.setCategory(categoryOrNull(payload.getCategoryId()));
+    }
+
+    /** Categorie facultative : null si aucun id n'est fourni, introuvable sinon (404). */
+    private Categorie categoryOrNull(Long categoryId) {
+        return categoryId != null ? categoryService.findById(categoryId) : null;
     }
 
     /**
      * Un tiers inchange reste celui de la transaction : le formulaire renvoie
      * toujours son nom, et le reconnaitre a nouveau pouvait, pour un simple
      * changement de memo, basculer vers un homonyme ou vers un autre tiers.
-     * Un tiers lie a un autre montant est en revanche re-evalue.
+     * Un tiers lie a un autre montant est en revanche re-evalue. Un payeeId
+     * n'est envoye que pour remettre une transaction dans son etat precedent
+     * (annulation, voir undoRestore.js cote frontend) : ce tiers-la exactement.
      */
-    private Tiers resolveEnteredPayee(Transaction transaction, String payeeText, BigDecimal amount) {
+    private Tiers resolveEnteredPayee(Transaction transaction, TransactionDTO payload, BigDecimal amount) {
+        String payeeText = payload.getPayee();
+        if (payload.getPayeeId() != null) {
+            return payeeService.findOrRecreate(payload.getPayeeId(), payeeText);
+        }
         Tiers current = transaction.getPayee();
         boolean unchanged = current != null && payeeText.trim().equals(current.getName())
                 && (current.getAmount() == null || current.getAmount().compareTo(amount.abs()) == 0);

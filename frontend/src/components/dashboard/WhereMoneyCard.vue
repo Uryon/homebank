@@ -62,6 +62,7 @@
         </table>
       </div>
     </div>
+    <div v-else-if="unavailable" class="empty-state">Répartition indisponible : les rapports n'ont pas pu être chargés.</div>
     <div v-else class="empty-state">Aucune dépense — {{ periodLabel }}.</div>
     </div>
   </div>
@@ -93,9 +94,14 @@ const props = defineProps({
   /** 'month' (mois affiché) ou 'year' (ses 12 mois). */
   scope: { type: String, required: true },
   monthLabel: { type: String, required: true },
-  periodLabel: { type: String, required: true }
+  periodLabel: { type: String, required: true },
+  /** Rapports en échec : « indisponible » plutôt que « Aucune dépense ». */
+  unavailable: { type: Boolean, default: false }
 })
-const emit = defineEmits(['update:scope'])
+const emit = defineEmits({
+  /** Période de la répartition : le mois affiché ou les 12 derniers mois. */
+  'update:scope': (scope) => scope === 'month' || scope === 'year'
+})
 
 const { scheduleHover, onCellLeave, fetchCellTransactions, openTransactions } = useCellDetail()
 const iconPrefix = useCategoryIconPrefix()

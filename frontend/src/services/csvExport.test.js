@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest'
-import { CSV_HEADER, csvField, safeFileName, spreadsheetSafeText, transactionsToCsv } from './csvExport'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { CSV_HEADER, csvField, downloadBlob, safeFileName, spreadsheetSafeText, transactionsToCsv } from './csvExport'
 
 const categoriesById = new Map([
   [1, { id: 1, name: 'Alimentation', parentId: null }],
@@ -65,5 +65,28 @@ describe('safeFileName', () => {
   it('remplace les caractères interdits dans un nom de fichier', () => {
     expect(safeFileName('Livret A / B: 2026')).toBe('Livret A - B- 2026')
     expect(safeFileName('C:\\compte?')).toBe('C-compte-')
+  })
+})
+
+describe('downloadBlob', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+  })
+
+  it('ne libère l’URL du fichier qu’après le démarrage du téléchargement', () => {
+    vi.useFakeTimers()
+    const revokeObjectURL = vi.fn()
+    const link = { click: vi.fn(), remove: vi.fn() }
+    vi.stubGlobal('URL', { createObjectURL: () => 'blob:fichier', revokeObjectURL })
+    vi.stubGlobal('document', { createElement: () => link, body: { appendChild: vi.fn() } })
+
+    downloadBlob('export.csv', new Blob(['a']))
+
+    expect(link.click).toHaveBeenCalled()
+    expect(link.download).toBe('export.csv')
+    expect(revokeObjectURL).not.toHaveBeenCalled()
+    vi.runAllTimers()
+    expect(revokeObjectURL).toHaveBeenCalledWith('blob:fichier')
   })
 })

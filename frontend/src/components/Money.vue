@@ -31,8 +31,10 @@ const cents = computed(() => split.value.cents)
 </script>
 
 <style scoped>
+/* Centimes atténués par la graisse, pas par l'opacité : à 0,68 ils tombaient
+   à 3,2:1 sur fond clair, sous le seuil WCAG AA (4,5:1) visé par le projet
+   (voir --text-faint dans tokens.css et la même règle dans CategoryChip.vue). */
 .money-cents {
-  opacity: 0.68;
-  font-weight: 500;
+  font-weight: 400;
 }
 </style>

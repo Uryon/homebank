@@ -91,4 +91,31 @@ describe('useTransactionCreation', () => {
     await undo()
     expect(TransactionsAPI.undoCreation).toHaveBeenCalledWith([42])
   })
+
+  it('un double clic sur Enregistrer ne crée la transaction qu’une fois', async () => {
+    let resolveCreate
+    TransactionsAPI.create.mockImplementation(() => new Promise(resolve => { resolveCreate = resolve }))
+    const { creation } = setup()
+    creation.openCreate()
+
+    const first = creation.save(form)
+    const second = creation.save(form)
+    expect(creation.creating.value).toBe(true)
+    resolveCreate({ id: 100 })
+    await Promise.all([first, second])
+
+    expect(TransactionsAPI.create).toHaveBeenCalledTimes(1)
+    expect(creation.creating.value).toBe(false)
+  })
+
+  it('libère l’enregistrement après un échec, pour pouvoir réessayer', async () => {
+    TransactionsAPI.create.mockRejectedValueOnce(new Error('réseau')).mockResolvedValueOnce({ id: 101 })
+    const { creation } = setup()
+    creation.openCreate()
+
+    await creation.save(form)
+    await creation.save(form)
+
+    expect(TransactionsAPI.create).toHaveBeenCalledTimes(2)
+  })
 })

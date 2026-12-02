@@ -1,6 +1,7 @@
-import { afterEach, describe, expect, it } from 'vitest'
-import { alertApiError, apiErrorMessage } from './errors'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { alertApiError, apiErrorMessage, refreshAfterSavedAction } from './errors'
 import { dismissToast, feedbackState } from './feedback'
+import { useLastAction } from './lastAction'
 
 describe('apiErrorMessage', () => {
   it('privilégie le message renvoyé par le backend', () => {
@@ -36,5 +37,36 @@ describe('alertApiError', () => {
   it('affiche une notification d\'erreur préfixée', () => {
     alertApiError('Enregistrement échoué', { response: { status: 409, data: { error: 'Déjà existant' } } })
     expect(feedbackState.toasts.at(-1)).toMatchObject({ message: 'Enregistrement échoué : Déjà existant', type: 'error' })
+  })
+})
+
+describe('refreshAfterSavedAction', () => {
+  afterEach(() => {
+    for (const toast of [...feedbackState.toasts]) dismissToast(toast.id)
+  })
+
+  it('signale l’échec du rechargement sans le propager : l’action, elle, est faite', async () => {
+    await expect(refreshAfterSavedAction(() => Promise.reject(new Error('Network Error')))).resolves.toBeUndefined()
+    expect(feedbackState.toasts.at(-1)).toMatchObject({ message: 'Action effectuée, mais le rafraîchissement a échoué : Network Error', type: 'error' })
+  })
+
+  it('ne signale rien quand le rechargement réussit', async () => {
+    const count = feedbackState.toasts.length
+    await refreshAfterSavedAction(() => Promise.resolve())
+    expect(feedbackState.toasts.length).toBe(count)
+  })
+
+  it('une annulation rejouable faite mais mal rechargée n’est pas proposée à nouveau (pas de double restauration)', async () => {
+    const restore = vi.fn().mockResolvedValue()
+    const { lastAction, setLastAction, runLastAction } = useLastAction()
+    setLastAction('Transaction supprimée', async () => {
+      await restore()
+      await refreshAfterSavedAction(() => Promise.reject(new Error('Network Error')))
+    }, { retryable: true })
+
+    await runLastAction()
+
+    expect(restore).toHaveBeenCalledTimes(1)
+    expect(lastAction.value).toBeNull()
   })
 })

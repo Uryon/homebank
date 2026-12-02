@@ -76,14 +76,14 @@
     <div class="table-scroll" v-if="filteredPayees.length">
       <table v-row-nav="'tr[data-payee-id]'" class="payees-table">
         <colgroup>
-          <col style="width: 44px;" />
-          <col style="width: 21%;" />
-          <col style="width: 18%;" />
-          <col style="width: 100px;" />
-          <col style="width: 118px;" />
-          <col style="width: 104px;" />
+          <col class="col-select" />
+          <col class="col-name" />
+          <col class="col-pattern" />
+          <col class="col-amount" />
+          <col class="col-count" />
+          <col class="col-last-date" />
           <col />
-          <col style="width: 72px;" />
+          <col class="col-actions" />
         </colgroup>
         <thead>
           <tr>
@@ -144,7 +144,7 @@
                 <AmountInput v-model="editForm.amount" aria-label="Montant" placeholder="Tous" title="Vide : le tiers est reconnu quel que soit le montant" />
               </td>
               <td class="num usage-cell">{{ usageOf(p.id).count }}</td>
-              <td class="num usage-cell usage-date">{{ usageOf(p.id).lastDate ? formatDate(usageOf(p.id).lastDate) : '—' }}</td>
+              <td class="num usage-cell usage-date">{{ lastUsageLabel(p.id) }}</td>
               <td class="cell-category" data-label="Catégorie associée" @click.stop>
                 <label for="payee-edit-category" class="sr-only">Catégorie associée</label>
                 <CategoryAutocomplete
@@ -183,18 +183,18 @@
                   <span class="usage-unit">{{ usageUnitLabel(0) }}</span>
                 </template>
               </td>
-              <td class="num usage-cell usage-date">{{ usageOf(p.id).lastDate ? formatDate(usageOf(p.id).lastDate) : '—' }}</td>
+              <td class="num usage-cell usage-date">{{ lastUsageLabel(p.id) }}</td>
               <td class="cell-category">
                 <CategoryChip v-if="p.categoryId" :category-id="p.categoryId" :categories-by-id="categoriesById" />
                 <button
-                  v-else-if="suggestedCategoryId(p)"
+                  v-else-if="suggestionByPayeeId.has(p.id)"
                   type="button"
                   class="category-suggestion"
                   :disabled="applyingSuggestionId === p.id"
-                  :title="'Toutes les transactions déjà catégorisées de ce tiers utilisent ' + categoryLabel(suggestedCategoryId(p)) + ' — cliquer pour appliquer cette catégorie au tiers'"
+                  :title="suggestionByPayeeId.get(p.id).title"
                   @click.stop="applySuggestion(p)"
                 >
-                  {{ applyingSuggestionId === p.id ? 'Application…' : `Suggestion : ${suggestionPath(p)}` }}
+                  {{ applyingSuggestionId === p.id ? 'Application…' : `Suggestion : ${suggestionByPayeeId.get(p.id).path}` }}
                 </button>
                 <template v-else>—</template>
               </td>
@@ -220,18 +220,15 @@
     </div>
     <SkeletonRows v-else-if="!payeesLoaded" label="Chargement des tiers…" :columns="['4%', '20%', '24%', '8%', '28%']" />
     <div v-else class="empty-state">
-      <span>{{
-        searchQuery.trim()
-          ? 'Aucun tiers ne correspond à cette recherche.'
-          : 'Aucun tiers enregistré. Créez-en un pour catégoriser automatiquement vos imports (ex : nom "Carrefour", motif Carrefour, catégorie "Alimentation").'
-      }}</span>
-      <button v-if="searchQuery.trim()" type="button" class="btn secondary" @click="searchQuery = ''">Effacer la recherche</button>
+      <span>{{ emptyListMessage }}</span>
+      <button v-if="hasSearch" type="button" class="btn secondary" @click="searchQuery = ''">Effacer la recherche</button>
     </div>
 
     <PayeeCreateModal
       v-if="newPayeeDraft"
       :initial="newPayeeDraft"
       :categories="flatCategories"
+      :saving="creatingPayee"
       @save="save"
       @cancel="newPayeeDraft = null"
     />
@@ -259,17 +256,17 @@
 <script setup>
 import { notify, askConfirm } from '../services/feedback'
 import { ref, onMounted, computed, watch, nextTick } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { useRouteActions } from '../services/routeActions'
 import { PayeesAPI } from '../services/api'
 import { dataStore } from '../services/dataStore'
-import { categoryChipInfo, flattenCategories, transactionSearchForPayee } from '../services/categories'
+import { flattenCategories, transactionSearchForPayee } from '../services/categories'
 import { splitPatternSegments } from '../services/payee'
-import { handleRowEnter, restoreFocusToRow } from '../services/rowKeyboard'
+import { useInlineRowEdit } from '../services/inlineRowEdit'
 import { nextSort, sortPayees, usageByPayeeId } from '../services/payeeUsage'
 import { ariaSortOf, sortIconOf } from '../services/tableSort'
 import { formatAmount, formatDate, pluralize } from '../services/format'
-import { alertApiError } from '../services/errors'
+import { alertApiError, refreshAfterSavedAction } from '../services/errors'
 import { useProgressiveList } from '../services/progressiveList'
 import CategoryAutocomplete from '../components/CategoryAutocomplete.vue'
 import AmountInput from '../components/AmountInput.vue'
@@ -284,12 +281,13 @@ import SkeletonRows from '../components/SkeletonRows.vue'
 import UndoBar from '../components/UndoBar.vue'
 import { useLastAction } from '../services/lastAction'
 import { useIdSelection } from '../services/selection'
-import { buildPayeeSearchIndex, categoryIdsByPayeeId, filterPayees, suggestedCategoryIdFor } from '../services/payeeFilters'
-import { usePayeeAutoCategorize } from '../services/payeeAutoCategorize'
+import { buildPayeeSearchIndex, filterPayees } from '../services/payeeFilters'
+import { usePayeeAutoCategorize, usePayeeCategorySuggestions } from '../services/payeeAutoCategorize'
 import { usePayeeSelectionActions } from '../services/payeeSelectionActions'
 import { usePayeeCleanup } from '../services/payeeCleanupActions'
 
 const route = useRoute()
+const router = useRouter()
 
 // Donnees issues du cache partage (voir App.vue / dataStore.js), comme sur
 // Transactions.vue : cette page avait auparavant son propre chargement local
@@ -307,17 +305,21 @@ const withoutCategoryOnly = ref(false)
 /** Valeurs de départ de la fenêtre « Nouveau tiers » (PayeeCreateModal.vue), null fenêtre fermée. */
 const newPayeeDraft = ref(null)
 
-const editingId = ref(null)
-const editForm = ref(null)
-const firstEditField = ref(null)
+/** Édition en ligne (mécanique commune, voir services/inlineRowEdit.js ; enregistrement : savePayeeEdit). */
+const { editingId, editForm, firstEditField, startEdit, cancelEdit, confirmEdit, onRowEnter } = useInlineRowEdit({
+  rowSelector: id => `tr[data-payee-id="${id}"]`,
+  formFrom: payee => ({ name: payee.name, pattern: payee.pattern, amount: payee.amount, categoryId: payee.categoryId }),
+  onStart: () => clearEditError(),
+  submit: savePayeeEdit
+})
 
 const { selectedIds, selectedIdSet, allSelectedIn, toggleAllIn, keepExisting, clearSelection } = useIdSelection()
 
 const withoutCategoryCount = computed(() => payees.value.filter(p => !p.categoryId).length)
 
-/** Filtre « Inutilisés » : tiers sans aucune transaction, les seuls supprimables (voir ServiceTiers#delete). */
+/** Filtre « Inutilisés » (voir isUnused). */
 const unusedOnly = ref(false)
-const unusedCount = computed(() => payees.value.filter(p => !usageOf(p.id).count).length)
+const unusedCount = computed(() => payees.value.filter(isUnused).length)
 
 const flatCategories = computed(() => flattenCategories(categories.value))
 const categoriesById = computed(() => new Map(categories.value.map(c => [c.id, c])))
@@ -339,22 +341,20 @@ const filteredPayees = computed(() => filterPayees(payees.value, {
   query: searchQuery.value,
   withoutCategoryOnly: withoutCategoryOnly.value,
   unusedOnly: unusedOnly.value,
-  isUnused: p => !usageOf(p.id).count,
+  isUnused,
   searchIndex: payeeSearchIndexById.value
 }))
 
-/** Chemin de la catégorie suggérée, au même format « Parent › Enfant » que les pastilles. */
-function suggestionPath(payee) {
-  return categoryChipInfo(suggestedCategoryId(payee), categoriesById.value)?.path || '—'
-}
+const hasSearch = computed(() => searchQuery.value.trim() !== '')
+
+const emptyListMessage = computed(() => hasSearch.value
+  ? 'Aucun tiers ne correspond à cette recherche.'
+  : 'Aucun tiers enregistré. Créez-en un pour catégoriser automatiquement vos imports (ex : nom "Carrefour", motif Carrefour, catégorie "Alimentation").')
 
 function categoryLabel(categoryId) {
   if (!categoryId) return '—'
   return categoryLabelById.value.get(categoryId) || '—'
 }
-
-/** Catégories des transactions déjà catégorisées de chaque tiers, indexées une seule fois (voir services/payeeFilters.js). */
-const categoryIdsByPayee = computed(() => categoryIdsByPayeeId(dataStore.state.transactions))
 
 /* --- Utilisation et tri (voir services/payeeUsage.js) --- */
 
@@ -364,6 +364,17 @@ const NO_USAGE = { count: 0, lastDate: '' }
 
 function usageOf(payeeId) {
   return payeeUsage.value.get(payeeId) || NO_USAGE
+}
+
+/** Tiers sans aucune transaction : les seuls supprimables (voir ServiceTiers#delete). */
+function isUnused(payee) {
+  return !usageOf(payee.id).count
+}
+
+/** Date de la dernière transaction du tiers, « — » s'il n'en a aucune. */
+function lastUsageLabel(payeeId) {
+  const { lastDate } = usageOf(payeeId)
+  return lastDate ? formatDate(lastDate) : '—'
 }
 
 /**
@@ -415,36 +426,9 @@ function sortIcon(key) {
   return sortIconOf(sort.value, key)
 }
 
-/** Catégorie suggérée pour un tiers sans catégorie, null sans signal unanime (voir suggestedCategoryIdFor). */
-function suggestedCategoryId(payee) {
-  return suggestedCategoryIdFor(payee, categoryIdsByPayee.value, categoriesById.value)
-}
-
-const applyingSuggestionId = ref(null)
-
-/** Applique en un clic la categorie suggeree (voir suggestedCategoryId) sans passer par le mode edition complet de la ligne. */
-async function applySuggestion(payee) {
-  const categoryId = suggestedCategoryId(payee)
-  if (!categoryId) return
-  applyingSuggestionId.value = payee.id
-  try {
-    const fields = { name: payee.name, pattern: payee.pattern, amount: payee.amount }
-    await PayeesAPI.update(payee.id, { ...fields, categoryId })
-    await refreshAfterMutation()
-    setLastAction('Catégorie suggérée appliquée', async () => {
-      await PayeesAPI.update(payee.id, { ...fields, categoryId: null })
-      await refreshAfterMutation()
-    })
-  } catch (e) {
-    alertApiError("Erreur lors de l'application de la catégorie suggérée", e)
-  } finally {
-    applyingSuggestionId.value = null
-  }
-}
-
 /** Revalide le cache partage des tiers apres creation/edition/suppression/fusion, et purge la selection des tiers qui n'existent plus. */
 async function refreshAfterMutation() {
-  await dataStore.refreshPayees()
+  await refreshAfterSavedAction(dataStore.refreshPayees)
   keepExisting(payees.value.map(p => p.id))
 }
 
@@ -452,8 +436,13 @@ function openCreate() {
   newPayeeDraft.value = {}
 }
 
+/** Création en cours (voir PayeeCreateModal.vue) : un double clic n'envoie qu'une création. */
+const creatingPayee = ref(false)
+
 /** Enregistre le tiers saisi dans PayeeCreateModal.vue (champs obligatoires déjà contrôlés). */
 async function save(form) {
+  if (creatingPayee.value) return
+  creatingPayee.value = true
   try {
     await PayeesAPI.create(form)
     notify('Tiers créé.', 'success')
@@ -461,13 +450,17 @@ async function save(form) {
     await refreshAfterMutation()
   } catch (e) {
     alertApiError('Erreur lors de la création du tiers', e)
+  } finally {
+    creatingPayee.value = false
   }
 }
 
 /** Annulation de la dernière suppression ou modification (voir services/lastAction.js). */
 const { lastAction, undoing, setLastAction, runLastAction } = useLastAction()
 
-/** Version en masse de applySuggestion (voir services/payeeAutoCategorize.js). */
+/** Suggestion de catégorie d'un tiers, et sa version en masse (voir services/payeeAutoCategorize.js). */
+const { suggestionByPayeeId, applyingSuggestionId, applySuggestion } =
+  usePayeeCategorySuggestions({ payees, categoriesById, categoryLabel, refreshAfterMutation, setLastAction })
 const { autoCategorizing, autoCategorizeResult, runAutoCategorize } =
   usePayeeAutoCategorize({ payees, refreshAfterMutation, setLastAction })
 
@@ -488,7 +481,7 @@ async function remove(payee) {
     // (motif, montant, catégorie par défaut) suffit à revenir en arrière.
     const { name, pattern, amount, categoryId } = payee
     setLastAction('Tiers supprimé', async () => {
-      await PayeesAPI.create({ name, pattern, amount, categoryId })
+      await PayeesAPI.restore({ name, pattern, amount, categoryId })
       await refreshAfterMutation()
     })
   } catch (e) {
@@ -506,47 +499,14 @@ const {
   invalidAttrs: editInvalidAttrs
 } = useFieldErrors({ name: 'payee-edit-name', pattern: 'payee-edit-pattern' })
 
-function startEdit(payee) {
-  clearEditError()
-  editingId.value = payee.id
-  editForm.value = {
-    name: payee.name,
-    pattern: payee.pattern,
-    amount: payee.amount,
-    categoryId: payee.categoryId
-  }
-  nextTick(() => firstEditField.value?.[0]?.focus?.())
-}
-
-function cancelEdit() {
-  const id = editingId.value
-  editingId.value = null
-  editForm.value = null
-  restoreRowFocus(id)
-}
-
-/** Entrée sur une ligne : ouvre l'édition, ou enregistre si elle est déjà en édition (voir services/rowKeyboard.js). */
-function onRowEnter(event, payee) {
-  handleRowEnter(event, {
-    isEditing: editingId.value === payee.id,
-    confirm: confirmEdit,
-    startEdit: () => startEdit(payee)
-  })
-}
-
-function restoreRowFocus(id) {
-  if (id != null) restoreFocusToRow(`tr[data-payee-id="${id}"]`)
-}
-
-async function confirmEdit() {
-  if (!editingId.value || !editForm.value) return
+/** Enregistre la ligne éditée ; false garde l'édition ouverte (voir useInlineRowEdit). */
+async function savePayeeEdit(id, form) {
   const valid = checkEdit({
-    name: editForm.value.name.trim() ? '' : 'Saisissez le nom du tiers.',
-    pattern: editForm.value.pattern.trim() ? '' : 'Saisissez le texte à reconnaître.'
+    name: form.name.trim() ? '' : 'Saisissez le nom du tiers.',
+    pattern: form.pattern.trim() ? '' : 'Saisissez le texte à reconnaître.'
   })
-  if (!valid) return
-  const id = editingId.value
-  const payload = { ...editForm.value }
+  if (!valid) return false
+  const payload = { ...form }
   // Le tiers affiché sur une transaction est le nom du tiers lu par le backend
   // (voir MappeurTransaction#payeeLabel) : un renommage change donc aussi les
   // transactions déjà en cache. Motif, montant et catégorie, eux, ne
@@ -554,26 +514,22 @@ async function confirmEdit() {
   const before = payees.value.find(p => p.id === id)
   const renamed = before?.name !== payload.name.trim()
   const previous = before && { name: before.name, pattern: before.pattern, amount: before.amount, categoryId: before.categoryId }
-  // editingId/editForm ne sont effaces qu'apres le succes de l'appel :
-  // sinon, un echec (validation, reseau) fermait silencieusement l'edition
-  // sans rien enregistrer ni l'expliquer a l'utilisateur, qui devait tout
-  // retaper sans savoir pourquoi.
   try {
     await PayeesAPI.update(id, payload)
     notify('Tiers modifié.', 'success')
   } catch (e) {
     alertApiError('Erreur lors de la modification', e)
-    return
+    return false
   }
-  editingId.value = null
-  editForm.value = null
-  restoreRowFocus(id)
-  await Promise.all([refreshAfterMutation(), renamed && dataStore.refreshTransactions()])
-  if (previous) {
-    setLastAction('Tiers modifié', async () => {
-      await PayeesAPI.update(id, previous)
-      await Promise.all([refreshAfterMutation(), renamed && dataStore.refreshTransactions()])
-    })
+  const refresh = () => Promise.all([refreshAfterMutation(), renamed && refreshAfterSavedAction(dataStore.refreshTransactions)])
+  return async () => {
+    await refresh()
+    if (previous) {
+      setLastAction('Tiers modifié', async () => {
+        await PayeesAPI.update(id, previous)
+        await refresh()
+      })
+    }
   }
 }
 
@@ -588,7 +544,7 @@ const {
 } = usePayeeSelectionActions({
   payees,
   selection: { selectedIds, selectedIdSet, clearSelection },
-  isUnused: p => !usageOf(p.id).count,
+  isUnused,
   refreshAfterMutation,
   setLastAction
 })
@@ -596,7 +552,6 @@ const {
 /** Nettoyage des faux tiers (voir ServiceNettoyageTiers et services/payeeCleanupActions.js). */
 const { cleanupItems, showCleanupModal, cleaning, cleanupNotice, loadCleanupItems, confirmCleanup } =
   usePayeeCleanup({ refreshAfterMutation, setLastAction })
-
 
 onMounted(async () => {
   loadCleanupItems()
@@ -613,41 +568,45 @@ onMounted(async () => {
   // cas ou tiers/categories/transactions ont change depuis le prechargement.
   dataStore.revalidate()
 
-  applyRouteQuery(route.query)
+  editPayeeFromRoute(route.query.editId)
 })
 
 /**
- * Arrivee depuis "Transactions > À traiter > Créer une règle" ou depuis la
- * palette de commandes (Ctrl+K) :
- * - si le tiers existe deja (cas quasi systematique, il a ete cree
- *   automatiquement des la premiere transaction), on l'ouvre directement
- *   en edition (et on le fait defiler a l'ecran) ;
- * - sinon (repli), on ouvre la modal de creation pre-remplie.
- * Reappliquee a chaque changement de query : la page n'est pas remontee
- * quand on y navigue alors qu'elle est deja affichee.
+ * Arrivée depuis la palette de commandes (Ctrl+K, `?editId=<id>`) : le tiers
+ * est ouvert en édition et défilé à l'écran.
+ *
+ * Le paramètre est retiré de l'URL aussitôt (comme `?action=`, voir
+ * services/routeActions.js) : resté en place, il empêchait de rouvrir le même
+ * tiers depuis la palette (même URL, aucune navigation), et rouvrait la ligne
+ * en écrasant la saisie en cours à chaque autre changement de l'URL.
+ * Surveillé aussi après le montage : la page n'est pas remontée quand on y
+ * navigue alors qu'elle est déjà affichée.
  */
-function applyRouteQuery(query) {
-  if (query.editId) {
-    const target = payees.value.find(p => p.id === Number(query.editId))
-    if (!target) return
-    searchQuery.value = ''
-    withoutCategoryOnly.value = false
-    unusedOnly.value = false
-    startEdit(target)
-    // Apres le watch qui remet l'affichage progressif au premier lot (filtres
-    // effaces ci-dessus) : on etend alors le lot jusqu'au tiers, puis on defile.
-    nextTick(async () => {
-      revealPayeeIndex(displayedPayees.value.findIndex(p => p.id === target.id))
-      await nextTick()
-      document.querySelector(`tr[data-payee-id="${target.id}"]`)?.scrollIntoView({ block: 'center' })
-    })
-  } else if (query.prefillName || query.prefillPattern) {
-    newPayeeDraft.value = { name: query.prefillName || '', pattern: query.prefillPattern || '' }
+function editPayeeFromRoute(editId) {
+  if (!editId) return
+  const rest = { ...route.query }
+  delete rest.editId
+  router.replace({ query: rest })
+  const target = payees.value.find(p => p.id === Number(editId))
+  if (!target) {
+    notify("Ce tiers n'existe plus.", 'warning')
+    return
   }
+  searchQuery.value = ''
+  withoutCategoryOnly.value = false
+  unusedOnly.value = false
+  startEdit(target)
+  // Après le watch qui remet l'affichage progressif au premier lot (filtres
+  // effacés ci-dessus) : on étend alors le lot jusqu'au tiers, puis on défile.
+  nextTick(async () => {
+    revealPayeeIndex(displayedPayees.value.findIndex(p => p.id === target.id))
+    await nextTick()
+    document.querySelector(`tr[data-payee-id="${target.id}"]`)?.scrollIntoView({ block: 'center' })
+  })
 }
 
-watch(() => route.query, (query) => {
-  if (dataStore.state.loaded.payees) applyRouteQuery(query)
+watch(() => route.query.editId, (editId) => {
+  if (payeesLoaded.value) editPayeeFromRoute(editId)
 })
 
 // Actions lancées depuis la palette de commandes (Ctrl+K), voir services/routeActions.js.
@@ -720,7 +679,6 @@ useRouteActions({ 'new-payee': openCreate })
 }
 .payees-table tbody tr.row-editing {
   cursor: default;
-  background: var(--ink-800);
   box-shadow: inset 3px 0 0 var(--azure);
   position: relative;
   z-index: 5;
@@ -735,7 +693,7 @@ useRouteActions({ 'new-payee': openCreate })
   overflow: visible;
 }
 /*
- * Bouton de suggestion de categorie (voir suggestedCategoryId) : bordure en
+ * Bouton de suggestion de categorie (voir suggestionByPayeeId) : bordure en
  * pointilles + teinte ambre pour bien le distinguer d'une categorie deja
  * assignee (texte simple) — signale visuellement "proposition a valider",
  * pas une valeur deja actee.
@@ -789,6 +747,11 @@ tr.row-editing td.row-actions {
   position: sticky;
   top: 0;
   z-index: 6;
+  background: var(--table-head-bg);
+  color: var(--table-head-text);
+  font-size: 12.5px;
+  font-weight: 600;
+  text-transform: none;
 }
 .payees-table th:last-child,
 .payees-table td:last-child {
@@ -804,7 +767,6 @@ tr.row-editing td.row-actions {
  * corps du tableau pendant le scroll.
  */
 .payees-table thead th:last-child {
-  background: var(--ink-800);
   z-index: 7;
 }
 .payees-table tbody tr:hover td:last-child {
@@ -814,10 +776,17 @@ tr.row-editing td.row-actions {
   background: var(--ink-800);
 }
 
+/* Largeurs des colonnes (colgroup), la catégorie prend la place restante. */
+.col-select { width: 44px; }
+.col-name { width: 21%; }
+.col-pattern { width: 18%; }
+.col-amount { width: 100px; }
+.col-count { width: 118px; }
+.col-last-date { width: 104px; }
+.col-actions { width: 72px; }
 /* table-layout fixed : les largeurs du <colgroup> sont respectées (sinon le
    navigateur les répartit selon le contenu et le nom s'étale sur 4 lignes). */
 .payees-page .payees-table { border-collapse: separate; border-spacing: 0; table-layout: fixed; width: 100%; min-width: 1000px; }
-.payees-page .payees-table thead th { background: var(--table-head-bg); color: var(--table-head-text); font-size: 12.5px; font-weight: 600; text-transform: none; }
 .payees-page .payees-table tbody td { padding-top: 13px; padding-bottom: 13px; border-bottom: 1px solid var(--line); }
 .payees-page .payees-table tbody tr:last-child td { border-bottom: 0; }
 .payees-page .payees-table tbody tr:hover { background: var(--row-hover); }
@@ -878,7 +847,6 @@ tr.row-editing td.row-actions {
   .usage-unit { display: inline; margin-left: 0.25em; color: var(--text-muted); font-weight: 400; }
   /* Suggestion trop longue : tronquée plutôt que d'élargir la carte. */
   .category-suggestion { max-width: 100%; overflow: hidden; text-overflow: ellipsis; display: inline-block; }
-  .usage-cell .usage-count { font-weight: 600; }
   /* Survol absent sur téléphone : bouton de suppression toujours visible. */
   .payees-table .hover-actions .icon-btn { opacity: 1; }
 

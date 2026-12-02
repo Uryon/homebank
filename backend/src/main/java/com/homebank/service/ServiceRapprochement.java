@@ -77,7 +77,7 @@ public class ServiceRapprochement {
         }
         transactionRepository.saveAll(pending);
         log.info("Rapprochement du compte {} au {} : {} transaction(s) validée(s)", accountId, date, pending.size());
-        return new ValidationRapprochementDTO(pending.size());
+        return new ValidationRapprochementDTO(pending.size(), pending.stream().map(Transaction::getId).toList());
     }
 
     /** Un releve bancaire porte sur des operations deja passees : pas de date future. */

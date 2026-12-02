@@ -119,29 +119,39 @@ class GlobalExceptionHandlerTest {
     @Test
     void adresseInconnue_renvoie404EtNon500() {
         ResponseEntity<Map<String, String>> response = handler.handleUnknownPath(
-                new NoResourceFoundException(HttpMethod.GET, "api/nexistepas"), request("GET"));
+                new NoResourceFoundException(HttpMethod.GET, "/api/nexistepas", "api/nexistepas"), request("GET"));
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
-        assertThat(response.getBody().get("error")).isEqualTo("Adresse inconnue : /api/nexistepas");
+        assertThat(response.getBody()).containsEntry("error", "Adresse inconnue : /api/nexistepas");
     }
 
-    /** Map.of refuse null : sans message de repli, le handler levait lui-meme une NullPointerException. */
+    /** Map.of refuse null : une exception sans message ne doit pas faire echouer le handler lui-meme. */
     @Test
-    void erreurInterneSansMessage_renvoie500AvecLeTypeDErreur() {
+    void erreurInterneSansMessage_renvoie500AvecMessageGenerique() {
         ResponseEntity<Map<String, String>> response =
                 handler.handleGeneric(new NullPointerException(), request("GET"));
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.INTERNAL_SERVER_ERROR);
-        assertThat(response.getBody().get("error")).isEqualTo("Erreur interne : NullPointerException");
+        assertThat(response.getBody()).containsEntry("error", GlobalExceptionHandler.MESSAGE_ERREUR_INTERNE);
+    }
+
+    /** Le message brut d'une exception inattendue (SQL, noms de tables...) reste dans les logs, jamais dans la reponse. */
+    @Test
+    void erreurInterne_neRenvoiePasLeMessageBrutDeLException() {
+        ResponseEntity<Map<String, String>> response = handler.handleGeneric(
+                new RuntimeException("could not execute statement [insert into transactions ...]"), request("GET"));
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.INTERNAL_SERVER_ERROR);
+        assertThat(response.getBody()).containsEntry("error", GlobalExceptionHandler.MESSAGE_ERREUR_INTERNE);
     }
 
     @Test
     void exceptionsMetierSansMessage_renvoientUnMessageDeRepli() {
-        assertThat(handler.handleNotFound(new NoSuchElementException(), request("GET")).getBody().get("error"))
-                .isEqualTo("Élément introuvable.");
-        assertThat(handler.handleBadRequest(new IllegalArgumentException(), request("POST")).getBody().get("error"))
-                .isEqualTo("Requête invalide.");
-        assertThat(handler.handleConflict(new IllegalStateException(), request("DELETE")).getBody().get("error"))
-                .isEqualTo("Opération impossible dans l'état actuel des données.");
+        assertThat(handler.handleNotFound(new NoSuchElementException(), request("GET")).getBody())
+                .containsEntry("error", "Élément introuvable.");
+        assertThat(handler.handleBadRequest(new IllegalArgumentException(), request("POST")).getBody())
+                .containsEntry("error", "Requête invalide.");
+        assertThat(handler.handleConflict(new IllegalStateException(), request("DELETE")).getBody())
+                .containsEntry("error", "Opération impossible dans l'état actuel des données.");
     }
 }

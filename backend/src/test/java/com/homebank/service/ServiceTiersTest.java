@@ -4,7 +4,6 @@ import com.homebank.dto.TiersDTO;
 import com.homebank.mapper.MappeurTiers;
 import com.homebank.model.Categorie;
 import com.homebank.model.Tiers;
-import com.homebank.model.Transaction;
 import com.homebank.repository.DepotTiers;
 import com.homebank.repository.DepotTransaction;
 import org.junit.jupiter.api.BeforeEach;
@@ -59,7 +58,8 @@ class ServiceTiersTest {
 
     @Test
     void merge_refuseUneDemandeSansCibleOuSansSources() {
-        assertThatThrownBy(() -> service.merge(List.of(1L), null, null)).isInstanceOf(IllegalArgumentException.class);
+        List<Long> sources = List.of(1L);
+        assertThatThrownBy(() -> service.merge(sources, null, null)).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> service.merge(null, 1L, null)).isInstanceOf(IllegalArgumentException.class);
         verify(payeeRepository, never()).delete(any(Tiers.class));
     }
@@ -146,6 +146,67 @@ class ServiceTiersTest {
 
         assertThat(service.matchPayee("Bouygues Telecom", new BigDecimal("10.00"))).contains(precis);
         assertThat(service.matchPayee("Bouygues Telecom", new BigDecimal("25.00"))).contains(generique);
+    }
+
+    @Test
+    void findOrRecreate_renvoieLeTiersDOrigineSIlExisteEncore() {
+        Tiers origine = tiers(5L, "Bouygues", "Bouygues", null);
+        when(payeeRepository.findById(5L)).thenReturn(Optional.of(origine));
+
+        assertThat(service.findOrRecreate(5L, "Bouygues")).isSameAs(origine);
+        verify(payeeRepository, never()).save(any());
+    }
+
+    @Test
+    void findOrRecreate_recreeSousSonNomExactPlutotQueParLesMotifs() {
+        // « Rose » reconnaitrait « Fleuriste Rose » par son motif : ce n'est pas le tiers d'origine.
+        Tiers rose = tiers(2L, "Rose", "Rose", null);
+        when(payeeRepository.findById(7L)).thenReturn(Optional.empty());
+        when(payeeRepository.findAll()).thenReturn(new ArrayList<>(List.of(rose)));
+        when(payeeRepository.save(any(Tiers.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        Tiers recree = service.findOrRecreate(7L, "Fleuriste Rose");
+
+        assertThat(recree).isNotSameAs(rose);
+        assertThat(recree.getName()).isEqualTo("Fleuriste Rose");
+    }
+
+    @Test
+    void findOrRecreate_sansNomUnTiersDisparuResteIntrouvable() {
+        when(payeeRepository.findById(7L)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.findOrRecreate(7L, null)).isInstanceOf(NoSuchElementException.class);
+    }
+
+    @Test
+    void matchPayee_retientLeMotifLePlusPrecisQuelQueSoitLOrdreDesTiers() {
+        Tiers court = tiers(1L, "Carrefour", "Carrefour", null);
+        Tiers precis = tiers(2L, "Carrefour Market", "Carrefour Market", null);
+        Tiers joker = tiers(3L, "Carrefour City", "Carrefour*City", null);
+
+        for (List<Tiers> ordre : List.of(List.of(court, precis, joker), List.of(joker, precis, court))) {
+            assertThat(service.matchPayee("CB CARREFOUR MARKET PARIS", null, ordre)).contains(precis);
+            // Joker : 13 caracteres hors etoile, contre 9 pour « Carrefour ».
+            assertThat(service.matchPayee("CB CARREFOUR LYON CITY", null, ordre)).contains(joker);
+            assertThat(service.matchPayee("CB CARREFOUR LYON", null, ordre)).contains(court);
+        }
+    }
+
+    @Test
+    void matchPayee_aPrecisionEgaleRetientLeTiersLePlusAncien() {
+        Tiers ancien = tiers(4L, "Amazon", "Amazon", null);
+        Tiers recent = tiers(9L, "Amazon FR", "amazon", null);
+
+        assertThat(service.matchPayee("PAYPAL AMAZON", null, List.of(recent, ancien))).contains(ancien);
+        assertThat(service.matchPayee("PAYPAL AMAZON", null, List.of(ancien, recent))).contains(ancien);
+    }
+
+    @Test
+    void matchPayee_entreTiersAuMemeMontantRetientAussiLeMotifLePlusPrecis() {
+        Tiers court = tiers(1L, "Free", "Free", new BigDecimal("19.99"));
+        Tiers precis = tiers(2L, "Free Mobile", "Free Mobile", new BigDecimal("19.99"));
+
+        assertThat(service.matchPayee("PRLV FREE MOBILE", new BigDecimal("19.99"), List.of(court, precis))).contains(precis);
     }
 
     // --- resolveOrCreate : creation automatique a l'import ---
@@ -326,15 +387,6 @@ class ServiceTiersTest {
         return c;
     }
 
-    private static Transaction transaction(Long id, Tiers payee, Categorie category) {
-        Transaction t = new Transaction();
-        t.setId(id);
-        t.setPayee(payee);
-        t.setCategory(category);
-        t.setAmount(new BigDecimal("-10.00"));
-        return t;
-    }
-
     @Test
     void create_nettoieLeNomEtReprendLeNomCommeMotifParDefaut() {
         when(payeeRepository.save(any(Tiers.class))).thenAnswer(inv -> inv.getArgument(0));
@@ -449,7 +501,8 @@ class ServiceTiersTest {
 
     @Test
     void merge_refuseUnMotifAttrapeToutAvantToutChangement() {
-        assertThatThrownBy(() -> service.merge(List.of(1L), 2L, "*"))
+        List<Long> sources = List.of(1L);
+        assertThatThrownBy(() -> service.merge(sources, 2L, "*"))
                 .isInstanceOf(IllegalArgumentException.class);
 
         verify(transactionRepository, never()).reassignPayee(any(), any());
@@ -539,6 +592,99 @@ class ServiceTiersTest {
         assertThat(cree.getName()).isEqualTo("ALCEL");
         assertThat(service.findExisting("ACHAT CB ALCEL          17.10.26 CARTE NUMERO 697", new BigDecimal("-12.00"), known))
                 .contains(cree);
+    }
+
+    @Test
+    void createFromBankLabel_memeCommercantSousUnAutrePrefixe_reutiliseLeTiersEtAjouteLeMotif() {
+        // Achat puis remboursement : chaque prefixe bancaire creait son propre tiers « ALCEL ».
+        when(payeeRepository.save(any(Tiers.class))).thenAnswer(inv -> inv.getArgument(0));
+        List<Tiers> known = new ArrayList<>();
+        Tiers achat = service.createFromBankLabel("ACHAT CB ALCEL 08.11.26 CARTE NUMERO 697", known);
+        achat.setId(1L);
+
+        Tiers remboursement = service.createFromBankLabel("CREDIT CARTE BANCAIRE ALCEL 10.11.26 CARTE NUMERO 697", known);
+
+        assertThat(remboursement).isSameAs(achat);
+        assertThat(known).hasSize(1);
+        assertThat(achat.getPattern()).isEqualTo("ACHAT CB ALCEL;CREDIT CARTE BANCAIRE ALCEL");
+        assertThat(service.findExisting("CREDIT CARTE BANCAIRE ALCEL 21.11.26 CARTE NUMERO 697", new BigDecimal("5.00"), known))
+                .contains(achat);
+        // Toujours « genere automatiquement » : le nettoyage des orphelins le traite encore.
+        assertThat(MotifsTiers.isAutoCreatedState(achat)).isTrue();
+    }
+
+    @Test
+    void createFromBankLabel_homonymeAvecMontant_neLeReutilisePas() {
+        // Un tiers lie a un montant ne reconnait que ce montant : en creer un generique reste juste.
+        when(payeeRepository.save(any(Tiers.class))).thenAnswer(inv -> inv.getArgument(0));
+        List<Tiers> known = new ArrayList<>(List.of(tiers(1L, "ALCEL", "ACHAT CB ALCEL", new BigDecimal("10.00"))));
+
+        Tiers cree = service.createFromBankLabel("CREDIT CARTE BANCAIRE ALCEL 10.11.26 CARTE NUMERO 697", known);
+
+        assertThat(cree.getId()).isNull();
+        assertThat(known).hasSize(2);
+    }
+
+    @Test
+    void isAutoCreatedState_motifRetoucheParmiPlusieursPrefixes_nEstPlusAutoCree() {
+        assertThat(MotifsTiers.isAutoCreatedState(tiers(1L, "ALCEL", "ACHAT CB ALCEL;PRELEVEMENT DE ALCEL", null))).isTrue();
+        assertThat(MotifsTiers.isAutoCreatedState(tiers(1L, "ALCEL", "ACHAT CB ALCEL;ALCEL PARIS", null))).isFalse();
+    }
+
+    // --- Homonymes : un seul tiers par nom et par montant ---
+
+    @Test
+    void create_refuseUnHomonymeDeMemeMontant() {
+        when(payeeRepository.findByNameIgnoreCase("Carrefour")).thenReturn(List.of(tiers(1L, "CARREFOUR", "CARREFOUR", null)));
+        TiersDTO payload = TiersDTO.builder().name("Carrefour").build();
+
+        assertThatThrownBy(() -> service.create(payload))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("existe déjà");
+        verify(payeeRepository, never()).save(any(Tiers.class));
+    }
+
+    @Test
+    void create_accepteUnHomonymeDeMontantDifferent() {
+        when(payeeRepository.findByNameIgnoreCase("Bouygues")).thenReturn(List.of(tiers(1L, "Bouygues", "Bouygues", new BigDecimal("10.00"))));
+        when(payeeRepository.save(any(Tiers.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        TiersDTO cree = service.create(TiersDTO.builder().name("Bouygues").amount(new BigDecimal("20.00")).build());
+
+        assertThat(cree.getAmount()).isEqualByComparingTo("20.00");
+    }
+
+    @Test
+    void create_enRestauration_accepteUnHomonyme() {
+        // Annuler la fusion de deux homonymes doit les rendre tous les deux.
+        when(payeeRepository.save(any(Tiers.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        service.create(TiersDTO.builder().name("Carrefour").build(), true);
+
+        verify(payeeRepository, never()).findByNameIgnoreCase(any());
+        verify(payeeRepository).save(any(Tiers.class));
+    }
+
+    @Test
+    void update_renommageVersUnNomPris_estRefuse() {
+        when(payeeRepository.findById(2L)).thenReturn(Optional.of(tiers(2L, "Carrefour Market", "Carrefour Market", null)));
+        when(payeeRepository.findByNameIgnoreCase("Carrefour")).thenReturn(List.of(tiers(1L, "Carrefour", "Carrefour", null)));
+        TiersDTO payload = TiersDTO.builder().name("Carrefour").build();
+
+        assertThatThrownBy(() -> service.update(2L, payload))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("fusionnez");
+        verify(payeeRepository, never()).save(any(Tiers.class));
+    }
+
+    @Test
+    void update_homonymeDejaEnBase_resteModifiableSansChangerDeNom() {
+        when(payeeRepository.findById(2L)).thenReturn(Optional.of(tiers(2L, "Carrefour", "Carrefour", null)));
+        when(payeeRepository.save(any(Tiers.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        service.update(2L, TiersDTO.builder().name("Carrefour").pattern("Carrefour;CRF").build());
+
+        verify(payeeRepository, never()).findByNameIgnoreCase(any());
     }
 
     // --- autoCategorize : categorisation automatique en masse (page Tiers) ---

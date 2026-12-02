@@ -69,13 +69,39 @@ public class TestDataSeeder implements CommandLineRunner {
     @Override
     public void run(String... args) {
         log.info("Profil 'test' actif : chargement des donnees de demonstration (H2 en memoire)...");
+        LocalDate today = LocalDate.now(ZoneId.systemDefault());
 
-        // --- Comptes ---
-        Compte courant = account("Compte courant", TypeCompte.CHECKING, new BigDecimal("1500.00"));
-        Compte epargne = account("Livret A", TypeCompte.SAVINGS, new BigDecimal("8000.00"));
-        Compte carte = account("Carte de crédit", TypeCompte.CREDIT_CARD, BigDecimal.ZERO);
+        // L'ordre des etapes fixe les identifiants generes : ne pas le changer
+        // sans verifier les tests qui s'appuient sur ces donnees.
+        ComptesDemo comptes = new ComptesDemo(
+                account("Compte courant", TypeCompte.CHECKING, new BigDecimal("1500.00")),
+                account("Livret A", TypeCompte.SAVINGS, new BigDecimal("8000.00")),
+                account("Carte de crédit", TypeCompte.CREDIT_CARD, BigDecimal.ZERO));
+        CategoriesDemo categories = seedCategories();
+        seedPayees(categories);
+        seedRecentMonths(today, comptes, categories);
+        seedYearAgoHistory(today, comptes, categories);
+        seedInternalTransfer(today, comptes);
+        seedLoan(today);
+        seedSpecialCases(today, comptes, categories);
+        seedLastImport();
+        seedArchivedAccount(today, categories);
 
-        // --- Categories ---
+        log.info("Données de démonstration chargées : {} comptes, {} catégories, {} tiers, {} transactions, {} prêt(s).",
+                accountRepository.count(), categoryRepository.count(), payeeRepository.count(),
+                transactionRepository.count(), loanRepository.count());
+    }
+
+    private record ComptesDemo(Compte courant, Compte epargne, Compte carte) {
+    }
+
+    private record CategoriesDemo(Categorie alimentation, Categorie supermarche, Categorie restaurant,
+                                  Categorie loyer, Categorie energie, Categorie taxeFonciere,
+                                  Categorie abonnements, Categorie ancienAbonnement, Categorie cinema,
+                                  Categorie transport, Categorie sante, Categorie salaire) {
+    }
+
+    private CategoriesDemo seedCategories() {
         Categorie alimentation = rootCategory("Alimentation", Categorie.TypeCategorie.EXPENSE);
         Categorie supermarche = childCategory("Supermarché", alimentation);
         Categorie restaurant = childCategory("Restaurant", alimentation);
@@ -100,149 +126,70 @@ public class TestDataSeeder implements CommandLineRunner {
 
         Categorie salaire = rootCategory("Salaire", Categorie.TypeCategorie.INCOME);
 
-        // --- Tiers (auto-catégorisation) ---
-        payee(CARREFOUR, CARREFOUR, null, supermarche);
-        payee(TIERS_EMPLOYEUR, "Employeur;Virement salaire", null, salaire);
-        payee(TIERS_BAILLEUR, "Bailleur;Loyer", null, loyer);
-        payee(NETFLIX, NETFLIX, new BigDecimal("15.00"), abonnements);
-        payee(TIERS_PHARMACIE, TIERS_PHARMACIE, null, sante);
+        return new CategoriesDemo(alimentation, supermarche, restaurant, loyer, energie, taxeFonciere,
+                abonnements, ancienAbonnement, cinema, transport, sante, salaire);
+    }
 
-        // --- Transactions : 4 derniers mois, revenus + depenses variees ---
-        LocalDate today = LocalDate.now(ZoneId.systemDefault());
+    /** Tiers enregistres avec leur motif de reconnaissance (auto-catégorisation). */
+    private void seedPayees(CategoriesDemo categories) {
+        payee(CARREFOUR, CARREFOUR, null, categories.supermarche());
+        payee(TIERS_EMPLOYEUR, "Employeur;Virement salaire", null, categories.salaire());
+        payee(TIERS_BAILLEUR, "Bailleur;Loyer", null, categories.loyer());
+        payee(NETFLIX, NETFLIX, new BigDecimal("15.00"), categories.abonnements());
+        payee(TIERS_PHARMACIE, TIERS_PHARMACIE, null, categories.sante());
+    }
+
+    /** Transactions des 4 derniers mois et du mois en cours : revenus et depenses variees. */
+    private void seedRecentMonths(LocalDate today, ComptesDemo comptes, CategoriesDemo categories) {
+        Compte courant = comptes.courant();
         for (int monthsAgo = 4; monthsAgo >= 0; monthsAgo--) {
             LocalDate monthStart = today.withDayOfMonth(1).minusMonths(monthsAgo);
-            boolean isCurrentMonth = monthsAgo == 0;
 
             // Salaire, le dernier jour "raisonnable" du mois (le 28), en virement
             // permanent recu. Seuls les virements INTERNES (deux transactions liees,
             // voir Transaction#isInternalTransfer) sont exclus des rapports, pas le
             // mode de paiement « Virement » en lui-meme.
             transaction(new TransactionCore(courant, monthStart.withDayOfMonth(28), new BigDecimal("2400.00")),
-                    TIERS_EMPLOYEUR, "Virement salaire", salaire, ModePaiement.STANDING_ORDER, true, false);
+                    TIERS_EMPLOYEUR, "Virement salaire", categories.salaire(), ModePaiement.STANDING_ORDER, true, false);
 
             // Loyer, prelevement du 3
             transaction(new TransactionCore(courant, monthStart.plusDays(2), new BigDecimal("-850.00")),
-                    TIERS_BAILLEUR, "Loyer mensuel", loyer, ModePaiement.DIRECT_DEBIT, true, true);
+                    TIERS_BAILLEUR, "Loyer mensuel", categories.loyer(), ModePaiement.DIRECT_DEBIT, true, true);
 
             // Courses, plusieurs fois dans le mois
             transaction(new TransactionCore(courant, monthStart.plusDays(5), new BigDecimal("-64.30")),
-                    CARREFOUR, COURSES_DE_LA_SEMAINE, supermarche, ModePaiement.CARD, true, false);
+                    CARREFOUR, COURSES_DE_LA_SEMAINE, categories.supermarche(), ModePaiement.CARD, true, false);
             transaction(new TransactionCore(courant, monthStart.plusDays(14), new BigDecimal("-48.90")),
-                    CARREFOUR, COURSES_DE_LA_SEMAINE, supermarche, ModePaiement.CARD, true, false);
+                    CARREFOUR, COURSES_DE_LA_SEMAINE, categories.supermarche(), ModePaiement.CARD, true, false);
             transaction(new TransactionCore(courant, monthStart.plusDays(21), new BigDecimal("-52.10")),
-                    CARREFOUR, COURSES_DE_LA_SEMAINE, supermarche, ModePaiement.CARD, true, false);
+                    CARREFOUR, COURSES_DE_LA_SEMAINE, categories.supermarche(), ModePaiement.CARD, true, false);
 
             // Restaurant, occasionnel
             transaction(new TransactionCore(courant, monthStart.plusDays(9), new BigDecimal("-38.50")),
-                    TIERS_BISTROT, "Déjeuner", restaurant, ModePaiement.CARD, true, false);
+                    TIERS_BISTROT, "Déjeuner", categories.restaurant(), ModePaiement.CARD, true, false);
 
             // Netflix, abonnement mensuel recurrent
-            transaction(new TransactionCore(carte, monthStart.plusDays(1), new BigDecimal("-15.00")),
-                    NETFLIX, "Abonnement", abonnements, ModePaiement.DIRECT_DEBIT, true, true);
+            transaction(new TransactionCore(comptes.carte(), monthStart.plusDays(1), new BigDecimal("-15.00")),
+                    NETFLIX, "Abonnement", categories.abonnements(), ModePaiement.DIRECT_DEBIT, true, true);
 
             // Energie
             transaction(new TransactionCore(courant, monthStart.plusDays(10), new BigDecimal("-72.40")),
-                    "Fournisseur énergie", "Facture électricité/gaz", energie, ModePaiement.DIRECT_DEBIT, true, true);
+                    "Fournisseur énergie", "Facture électricité/gaz", categories.energie(), ModePaiement.DIRECT_DEBIT, true, true);
 
             // Transport
             transaction(new TransactionCore(courant, monthStart.plusDays(3), new BigDecimal("-45.00")),
-                    "Réseau transport", "Pass mensuel", transport, ModePaiement.CARD, true, false);
+                    "Réseau transport", "Pass mensuel", categories.transport(), ModePaiement.CARD, true, false);
 
             // Sur le mois en cours uniquement : quelques transactions "en attente"
             // (comme si elles venaient d'etre importees), pour illustrer le
             // rapprochement bancaire.
-            if (isCurrentMonth) {
+            if (monthsAgo == 0) {
                 transaction(new TransactionCore(courant, today.minusDays(1), new BigDecimal("-19.90")),
-                        "Boulangerie du coin", null, alimentation, ModePaiement.CARD, false, false);
+                        "Boulangerie du coin", null, categories.alimentation(), ModePaiement.CARD, false, false);
                 transaction(new TransactionCore(courant, today, new BigDecimal("-9.50")),
-                        "Station essence", null, transport, ModePaiement.CARD, false, false);
+                        "Station essence", null, categories.transport(), ModePaiement.CARD, false, false);
             }
         }
-
-        seedYearAgoHistory(today, new YearAgoAccounts(courant, carte),
-                new YearAgoCategories(salaire, loyer, supermarche, restaurant, abonnements, energie, cinema));
-
-        // Petit virement interne courant -> epargne, le mois dernier
-        LocalDate transferDate = today.minusMonths(1).withDayOfMonth(15);
-        Transaction debit = new Transaction();
-        debit.setAccount(courant);
-        debit.setDate(transferDate);
-        debit.setAmount(new BigDecimal("-200.00"));
-        debit.setPaymentMode(ModePaiement.TRANSFER);
-        debit.setValidated(true);
-        Transaction savedDebit = transactionRepository.save(debit);
-
-        Transaction credit = new Transaction();
-        credit.setAccount(epargne);
-        credit.setDate(transferDate);
-        credit.setAmount(new BigDecimal("200.00"));
-        credit.setPaymentMode(ModePaiement.TRANSFER);
-        credit.setValidated(true);
-        credit.setTransferTransaction(savedDebit);
-        Transaction savedCredit = transactionRepository.save(credit);
-        savedDebit.setTransferTransaction(savedCredit);
-        transactionRepository.save(savedDebit);
-
-        // --- Un pret immobilier de demonstration ---
-        Pret loan = new Pret();
-        loan.setName("Prêt immobilier - Résidence principale");
-        loan.setPrincipal(new BigDecimal("220000.00"));
-        loan.setAnnualRate(new BigDecimal("3.250"));
-        loan.setTermMonths(240);
-        loan.setStartDate(today.minusYears(3).withDayOfMonth(5));
-        loan.setMonthlyPayment(new BigDecimal("1254.32"));
-        loan.setMonthlyInsurance(new BigDecimal("38.50"));
-        loan.setNotes("Donnée de démonstration (profil test)");
-        loanRepository.save(loan);
-
-        // --- Vieil historique sur une categorie masquee (abonnement resilie il y a longtemps) ---
-        transaction(new TransactionCore(carte, today.minusMonths(8).withDayOfMonth(6), new BigDecimal("-29.99")),
-                "Salle de sport", "Abonnement (résilié depuis)", ancienAbonnement, ModePaiement.DIRECT_DEBIT, true, false);
-
-        // --- Taxe fonciere : payee en une fois, categorie annualisee (lissee sur 12 mois dans les rapports) ---
-        transaction(new TransactionCore(courant, today.minusMonths(3).withDayOfMonth(10), new BigDecimal("-980.00")),
-                "Trésor public", "Taxe foncière", taxeFonciere, ModePaiement.DIRECT_DEBIT, true, false);
-
-        // --- Depense exceptionnelle (voir Transaction#exceptional), exclue des moyennes/tendances ---
-        Transaction exceptional = transaction(
-                new TransactionCore(courant, today.minusMonths(1).withDayOfMonth(20), new BigDecimal("-3200.00")),
-                "Garage Dupont", "Achat voiture d'occasion", transport, ModePaiement.CHEQUE, true, false);
-        exceptional.setExceptional(true);
-        transactionRepository.save(exceptional);
-
-
-        // --- Doublon volontaire (import CSV importe deux fois par erreur), pour demo de l'onglet "Doublons" ---
-        transaction(new TransactionCore(courant, today.minusDays(12), new BigDecimal("-18.40")),
-                TIERS_PHARMACIE, "Ordonnance", sante, ModePaiement.CARD, false, false);
-        transaction(new TransactionCore(courant, today.minusDays(12), new BigDecimal("-18.40")),
-                TIERS_PHARMACIE, "Ordonnance", sante, ModePaiement.CARD, false, false);
-
-        // --- Date du "dernier import" (voir ServiceDernierImport), affichee dans l'export PDF du tableau de bord ---
-        DernierImport lastImport = new DernierImport();
-        lastImport.setId(1L);
-        lastImport.setDateHeure(LocalDateTime.now(ZoneId.systemDefault()).minusHours(3));
-        lastImportRepository.save(lastImport);
-
-        // --- Compte archive (voir ServiceCompte#ensureNotArchived) : ancien
-        // compte clos, solde a zero, dont l'historique reste consultable mais
-        // qui n'accepte plus de nouvelle transaction et n'apparait plus dans
-        // la sidebar ni dans les listes de saisie.
-        Compte ancienCompte = account("Ancien compte joint", TypeCompte.CHECKING, new BigDecimal("45.00"));
-        transaction(new TransactionCore(ancienCompte, today.withDayOfMonth(1).minusMonths(6).plusDays(11), new BigDecimal("-45.00")),
-                TIERS_BISTROT, "Dîner", restaurant, ModePaiement.CARD, true, false);
-        ancienCompte.setArchived(true);
-        accountRepository.save(ancienCompte);
-
-        log.info("Données de démonstration chargées : {} comptes, {} catégories, {} tiers, {} transactions, {} prêt(s).",
-                accountRepository.count(), categoryRepository.count(), payeeRepository.count(),
-                transactionRepository.count(), loanRepository.count());
-    }
-
-    private record YearAgoAccounts(Compte courant, Compte carte) {
-    }
-
-    private record YearAgoCategories(Categorie salaire, Categorie loyer, Categorie supermarche, Categorie restaurant,
-                                     Categorie abonnements, Categorie energie, Categorie cinema) {
     }
 
     /**
@@ -256,26 +203,110 @@ public class TestDataSeeder implements CommandLineRunner {
      * moins de 10 € sur un an), categorie nouvelle (Transport, Santé : rien
      * l'an dernier) et categorie tombee a zero (Cinéma : rien cette annee).
      */
-    private void seedYearAgoHistory(LocalDate today, YearAgoAccounts accounts, YearAgoCategories categories) {
+    private void seedYearAgoHistory(LocalDate today, ComptesDemo comptes, CategoriesDemo categories) {
         for (int monthsAgo = 16; monthsAgo >= 13; monthsAgo--) {
             LocalDate monthStart = today.withDayOfMonth(1).minusMonths(monthsAgo);
-            transaction(new TransactionCore(accounts.courant(), monthStart.withDayOfMonth(28), new BigDecimal("2300.00")),
+            transaction(new TransactionCore(comptes.courant(), monthStart.withDayOfMonth(28), new BigDecimal("2300.00")),
                     TIERS_EMPLOYEUR, "Virement salaire", categories.salaire(), ModePaiement.STANDING_ORDER, true, false);
-            transaction(new TransactionCore(accounts.courant(), monthStart.plusDays(2), new BigDecimal("-820.00")),
+            transaction(new TransactionCore(comptes.courant(), monthStart.plusDays(2), new BigDecimal("-820.00")),
                     TIERS_BAILLEUR, "Loyer mensuel", categories.loyer(), ModePaiement.DIRECT_DEBIT, true, true);
-            transaction(new TransactionCore(accounts.courant(), monthStart.plusDays(6), new BigDecimal("-58.20")),
+            transaction(new TransactionCore(comptes.courant(), monthStart.plusDays(6), new BigDecimal("-58.20")),
                     CARREFOUR, COURSES_DE_LA_SEMAINE, categories.supermarche(), ModePaiement.CARD, true, false);
-            transaction(new TransactionCore(accounts.courant(), monthStart.plusDays(20), new BigDecimal("-99.20")),
+            transaction(new TransactionCore(comptes.courant(), monthStart.plusDays(20), new BigDecimal("-99.20")),
                     CARREFOUR, COURSES_DE_LA_SEMAINE, categories.supermarche(), ModePaiement.CARD, true, false);
-            transaction(new TransactionCore(accounts.courant(), monthStart.plusDays(9), new BigDecimal("-62.00")),
+            transaction(new TransactionCore(comptes.courant(), monthStart.plusDays(9), new BigDecimal("-62.00")),
                     TIERS_BISTROT, "Déjeuner", categories.restaurant(), ModePaiement.CARD, true, false);
-            transaction(new TransactionCore(accounts.carte(), monthStart.plusDays(1), new BigDecimal("-13.49")),
+            transaction(new TransactionCore(comptes.carte(), monthStart.plusDays(1), new BigDecimal("-13.49")),
                     NETFLIX, "Abonnement", categories.abonnements(), ModePaiement.DIRECT_DEBIT, true, true);
-            transaction(new TransactionCore(accounts.courant(), monthStart.plusDays(10), new BigDecimal("-91.30")),
+            transaction(new TransactionCore(comptes.courant(), monthStart.plusDays(10), new BigDecimal("-91.30")),
                     "Fournisseur énergie", "Facture électricité/gaz", categories.energie(), ModePaiement.DIRECT_DEBIT, true, true);
-            transaction(new TransactionCore(accounts.carte(), monthStart.plusDays(17), new BigDecimal("-11.50")),
+            transaction(new TransactionCore(comptes.carte(), monthStart.plusDays(17), new BigDecimal("-11.50")),
                     "Cinéma Le Rex", "Séance", categories.cinema(), ModePaiement.CARD, true, false);
         }
+    }
+
+    /** Petit virement interne courant -> epargne, le mois dernier (deux transactions liees). */
+    private void seedInternalTransfer(LocalDate today, ComptesDemo comptes) {
+        LocalDate transferDate = today.minusMonths(1).withDayOfMonth(15);
+        Transaction debit = new Transaction();
+        debit.setAccount(comptes.courant());
+        debit.setDate(transferDate);
+        debit.setAmount(new BigDecimal("-200.00"));
+        debit.setPaymentMode(ModePaiement.TRANSFER);
+        debit.setValidated(true);
+        Transaction savedDebit = transactionRepository.save(debit);
+
+        Transaction credit = new Transaction();
+        credit.setAccount(comptes.epargne());
+        credit.setDate(transferDate);
+        credit.setAmount(new BigDecimal("200.00"));
+        credit.setPaymentMode(ModePaiement.TRANSFER);
+        credit.setValidated(true);
+        credit.setTransferTransaction(savedDebit);
+        Transaction savedCredit = transactionRepository.save(credit);
+        savedDebit.setTransferTransaction(savedCredit);
+        transactionRepository.save(savedDebit);
+    }
+
+    /** Un pret immobilier de demonstration. */
+    private void seedLoan(LocalDate today) {
+        Pret loan = new Pret();
+        loan.setName("Prêt immobilier - Résidence principale");
+        loan.setPrincipal(new BigDecimal("220000.00"));
+        loan.setAnnualRate(new BigDecimal("3.250"));
+        loan.setTermMonths(240);
+        loan.setStartDate(today.minusYears(3).withDayOfMonth(5));
+        loan.setMonthlyPayment(new BigDecimal("1254.32"));
+        loan.setMonthlyInsurance(new BigDecimal("38.50"));
+        loan.setNotes("Donnée de démonstration (profil test)");
+        loanRepository.save(loan);
+    }
+
+    /** Cas particuliers illustres par les ecrans : categorie masquee, annualisee, depense exceptionnelle, doublon. */
+    private void seedSpecialCases(LocalDate today, ComptesDemo comptes, CategoriesDemo categories) {
+        Compte courant = comptes.courant();
+        // Vieil historique sur une categorie masquee (abonnement resilie il y a longtemps)
+        transaction(new TransactionCore(comptes.carte(), today.minusMonths(8).withDayOfMonth(6), new BigDecimal("-29.99")),
+                "Salle de sport", "Abonnement (résilié depuis)", categories.ancienAbonnement(), ModePaiement.DIRECT_DEBIT, true, false);
+
+        // Taxe fonciere : payee en une fois, categorie annualisee (lissee sur 12 mois dans les rapports)
+        transaction(new TransactionCore(courant, today.minusMonths(3).withDayOfMonth(10), new BigDecimal("-980.00")),
+                "Trésor public", "Taxe foncière", categories.taxeFonciere(), ModePaiement.DIRECT_DEBIT, true, false);
+
+        // Depense exceptionnelle (voir Transaction#exceptional), exclue des moyennes/tendances
+        Transaction exceptional = transaction(
+                new TransactionCore(courant, today.minusMonths(1).withDayOfMonth(20), new BigDecimal("-3200.00")),
+                "Garage Dupont", "Achat voiture d'occasion", categories.transport(), ModePaiement.CHEQUE, true, false);
+        exceptional.setExceptional(true);
+        transactionRepository.save(exceptional);
+
+        // Doublon volontaire (import CSV importe deux fois par erreur), pour demo de l'onglet "Doublons"
+        transaction(new TransactionCore(courant, today.minusDays(12), new BigDecimal("-18.40")),
+                TIERS_PHARMACIE, "Ordonnance", categories.sante(), ModePaiement.CARD, false, false);
+        transaction(new TransactionCore(courant, today.minusDays(12), new BigDecimal("-18.40")),
+                TIERS_PHARMACIE, "Ordonnance", categories.sante(), ModePaiement.CARD, false, false);
+    }
+
+    /** Date du "dernier import" (voir ServiceDernierImport), affichee dans l'export PDF du tableau de bord. */
+    private void seedLastImport() {
+        DernierImport lastImport = new DernierImport();
+        lastImport.setId(1L);
+        lastImport.setDateHeure(LocalDateTime.now(ZoneId.systemDefault()).minusHours(3));
+        lastImportRepository.save(lastImport);
+    }
+
+    /**
+     * Compte archive (voir ServiceCompte#ensureNotArchived) : ancien compte
+     * clos, solde a zero, dont l'historique reste consultable mais qui
+     * n'accepte plus de nouvelle transaction et n'apparait plus dans la
+     * sidebar ni dans les listes de saisie.
+     */
+    private void seedArchivedAccount(LocalDate today, CategoriesDemo categories) {
+        Compte ancienCompte = account("Ancien compte joint", TypeCompte.CHECKING, new BigDecimal("45.00"));
+        transaction(new TransactionCore(ancienCompte, today.withDayOfMonth(1).minusMonths(6).plusDays(11), new BigDecimal("-45.00")),
+                TIERS_BISTROT, "Dîner", categories.restaurant(), ModePaiement.CARD, true, false);
+        ancienCompte.setArchived(true);
+        accountRepository.save(ancienCompte);
     }
 
     private Compte account(String name, TypeCompte type, BigDecimal initialBalance) {

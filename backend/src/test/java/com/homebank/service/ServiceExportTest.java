@@ -8,11 +8,13 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.time.LocalDateTime;
 
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 /**
  * ServiceExport lance un script externe : le "script Node" est remplace ici
@@ -74,5 +76,30 @@ class ServiceExportTest {
                 mock(ServiceDernierImport.class));
 
         assertThatThrownBy(service::exporterTableauDeBord).isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
+    void exporter_transmetAuScriptLaDateDuDernierImport() throws IOException {
+        // Le script renvoie son 3e argument (date du dernier import) dans un echec, pour le lire ici.
+        ServiceDernierImport dernierImport = mock(ServiceDernierImport.class);
+        when(dernierImport.dateDernierImport()).thenReturn(LocalDateTime.of(2026, 11, 20, 8, 30));
+        ServiceExport service = new ServiceExport(tempDir.toString(), "http://localhost/",
+                script("System.out.println(\"date=\" + a[2]); System.exit(1);").toString(), JAVA, 60, dernierImport);
+
+        assertThatThrownBy(service::exporterTableauDeBord)
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("date=2026-11-20T08:30");
+    }
+
+    @Test
+    void exporter_expliqueQuandNodeEstIntrouvable() {
+        Path nodeAbsent = tempDir.resolve("node-absent");
+        ServiceExport service = new ServiceExport(tempDir.toString(), "http://localhost/", "script.mjs",
+                nodeAbsent.toString(), 30, mock(ServiceDernierImport.class));
+
+        assertThatThrownBy(service::exporterTableauDeBord)
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("Impossible de lancer l'export PDF")
+                .hasCauseInstanceOf(IOException.class);
     }
 }

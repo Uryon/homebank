@@ -60,7 +60,7 @@
 
 <script setup>
 /**
- * Suggestions calculees cote backend (TransactionService#findPeriodicSuggestions) :
+ * Suggestions calculees cote backend (ServiceSuggestionPeriodique#findPeriodicSuggestions) :
  * meme tiers + montant proche, au moins 3 occurrences, pas deja marquees
  * periodiques. "Ignorer" marque durablement les transactions concernees
  * (voir Transaction#periodicSuggestionIgnored / TransactionsAPI.ignorePeriodicSuggestion) :
@@ -69,8 +69,9 @@
 import { ref, onMounted } from 'vue'
 import { TransactionsAPI } from '../services/api'
 import { dataStore } from '../services/dataStore'
+import { onReconnect } from '../services/reconnect'
 import { formatAmount, formatDate, formatFrequency, pluralize } from '../services/format'
-import { alertApiError } from '../services/errors'
+import { alertApiError, refreshAfterSavedAction } from '../services/errors'
 import TransactionsSubNav from './TransactionsSubNav.vue'
 import Icon from '../components/Icon.vue'
 import UndoBar from '../components/UndoBar.vue'
@@ -136,14 +137,14 @@ async function markPeriodic(group) {
     // qui démarquerait une transaction du groupe déjà marquée périodique).
     const ids = group.transactions.map(t => t.id)
     await TransactionsAPI.bulkUpdate({ ids, periodicExpenseProvided: true, periodicExpense: true })
-    await dataStore.refreshTransactions()
+    await refreshAfterSavedAction(dataStore.refreshTransactions)
     await load({ silent: true })
     notify(`${pluralize(ids.length, 'transaction marquée', 'transactions marquées')} périodique${ids.length > 1 ? 's' : ''}.`, 'success')
     // Une suggestion ne porte que sur des transactions pas encore périodiques
     // (voir ServiceSuggestionPeriodique) : annuler les remet toutes à faux.
     setLastAction('Marquage périodique', async () => {
       await TransactionsAPI.bulkUpdate({ ids, periodicExpenseProvided: true, periodicExpense: false })
-      await dataStore.refreshTransactions()
+      await refreshAfterSavedAction(dataStore.refreshTransactions)
       await load({ silent: true })
     })
   } catch (e) {
@@ -154,6 +155,9 @@ async function markPeriodic(group) {
 }
 
 onMounted(() => load())
+
+/** Serveur de nouveau joignable (voir services/reconnect.js) : la liste en échec se recharge d'elle-même. */
+onReconnect(() => dataStore.state.loadFailed, () => { if (loadError.value) load() })
 </script>
 
 <style scoped>

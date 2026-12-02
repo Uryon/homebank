@@ -1,6 +1,6 @@
 <template>
-  <div class="modal-overlay" @click.self="emit('cancel')">
-    <div v-dialog="() => emit('cancel')" class="modal" role="dialog" aria-modal="true">
+  <dialog v-dialog="() => emit('cancel')" class="modal-overlay" @click.self="emit('cancel')">
+    <div class="modal">
       <h2>Nouvelle catégorie</h2>
       <div class="form-grid">
         <div class="form-field">
@@ -34,10 +34,10 @@
       </div>
       <div class="modal-actions">
         <button class="btn secondary" @click="emit('cancel')">Annuler</button>
-        <button class="btn" @click="submit">Enregistrer</button>
+        <button class="btn" :disabled="saving" @click="submit">{{ saving ? 'Enregistrement…' : 'Enregistrer' }}</button>
       </div>
     </div>
-  </div>
+  </dialog>
 </template>
 
 <script setup>
@@ -50,6 +50,7 @@ import { ref } from 'vue'
 import FieldError from './FieldError.vue'
 import { useFieldErrors } from '../services/fieldErrors'
 import { CATEGORY_TYPE_OPTIONS, categoryIconPrefix as iconPrefix, categoryTypeLabel as typeLabel } from '../services/categories'
+import { isString, noPayload } from '../services/emitValidators'
 
 const props = defineProps({
   /** Catégories racines, proposées comme parente. */
@@ -57,9 +58,15 @@ const props = defineProps({
   /** Type de chaque racine par id, affiché comme type hérité d'une sous-catégorie. */
   rootTypeById: { type: Map, required: true },
   /** Parente pré-choisie (bouton « + » d'une racine), null pour une racine. */
-  initialParentId: { type: Number, default: null }
+  initialParentId: { type: Number, default: null },
+  /** Enregistrement en cours : bouton désactivé, un double clic ne crée rien deux fois. */
+  saving: { type: Boolean, default: false }
 })
-const emit = defineEmits(['save', 'cancel'])
+const emit = defineEmits({
+  /** Catégorie à créer : { name, type, parentId, icon }. */
+  save: (category) => isString(category?.name),
+  cancel: noPayload
+})
 
 const form = ref({ name: '', parentId: props.initialParentId, type: 'EXPENSE', icon: '' })
 const { errors, check, clear, invalidAttrs } = useFieldErrors({ name: 'new-category-name' })

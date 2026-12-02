@@ -63,7 +63,7 @@ libellé plus long est tronqué plutôt que de faire rejeter la ligne.
 
 ```
 homebank/
-├── backend/     Spring Boot 3 (Java 21), API REST, PostgreSQL via JPA/Hibernate
+├── backend/     Spring Boot 4 (Java 21), API REST, PostgreSQL via JPA/Hibernate
 └── frontend/    Vue 3 + Vite, Chart.js pour les graphiques
 ```
 

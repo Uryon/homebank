@@ -1,6 +1,6 @@
 <template>
-  <div class="modal-overlay" @click.self="$emit('close')">
-    <div v-dialog="() => $emit('close')" class="modal" role="dialog" aria-modal="true">
+  <dialog v-dialog="() => $emit('close')" class="modal-overlay" @click.self="$emit('close')">
+    <div class="modal">
       <h2>Nouvelle transaction</h2>
 
       <div class="form-grid">
@@ -80,10 +80,10 @@
 
       <div class="modal-actions">
         <button class="btn secondary" @click="$emit('close')">Annuler</button>
-        <button class="btn" @click="submit">Enregistrer</button>
+        <button class="btn" :disabled="saving" @click="submit">{{ saving ? 'Enregistrement…' : 'Enregistrer' }}</button>
       </div>
     </div>
-  </div>
+  </dialog>
 </template>
 
 <script setup>
@@ -113,7 +113,9 @@ const props = defineProps({
   /** Tiers indexés par nom normalisé (voir payeeByNormalizedName dans Transactions.vue). */
   payeeIndex: { type: Map, required: true },
   /** Catégories aplaties (voir flattenCategories), comme pour CategoryAutocomplete. */
-  categories: { type: Array, required: true }
+  categories: { type: Array, required: true },
+  /** Enregistrement en cours : bouton désactivé, un double clic ne crée rien deux fois. */
+  saving: { type: Boolean, default: false }
 })
 
 const emit = defineEmits({
@@ -196,7 +198,6 @@ function submit() {
 }
 .flow-option {
   padding: 1px 9px;
-  line-height: 16px;
   border: 0;
   border-radius: 6px;
   background: transparent;

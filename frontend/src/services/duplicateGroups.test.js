@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { deleteLabel, keeperId, patternSuggestionFor, patternWithLabel, splitDuplicateGroups } from './duplicateGroups'
+import { deleteLabel, groupKey, keeperId, patternSuggestionFor, patternWithLabel, splitDuplicateGroups } from './duplicateGroups'
 
 const tx = (id, extra = {}) => ({ id, validated: false, ...extra })
 
@@ -9,6 +9,10 @@ describe('groupes de doublons', () => {
     const { certain, probable, reimbursement } = splitDuplicateGroups(groups)
     expect([certain.length, probable.length, reimbursement.length]).toEqual([1, 1, 1])
     expect(reimbursement[0]).toBe(groups[2])
+  })
+
+  it('clé de groupe : id de sa première transaction', () => {
+    expect(groupKey({ transactions: [tx(4), tx(2)] })).toBe(4)
   })
 
   it('garde la première occurrence validée, sinon la première', () => {

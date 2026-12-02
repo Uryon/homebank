@@ -193,13 +193,13 @@
         <tbody>
           <template v-for="(t, index) in pagedTransactions" :key="t.id">
           <!-- Intertitre à chaque changement de mois (liste triée par date décroissante) -->
-          <tr v-if="monthStartsAt(index)" class="month-row">
-            <th :colspan="showBalance ? 13 : 12" scope="rowgroup">
-              <span class="month-row-label">{{ monthHeading(t.date) }}</span>
+          <tr v-if="monthHeaders.has(index)" class="month-row">
+            <th :colspan="tableColumnCount" scope="rowgroup">
+              <span class="month-row-label">{{ monthHeaders.get(index).label }}</span>
               <span class="month-row-meta">
-                {{ monthSummary(t.date).count }} transaction{{ monthSummary(t.date).count > 1 ? 's' : '' }}
+                {{ pluralize(monthHeaders.get(index).count, 'transaction', 'transactions') }}
                 · solde
-                <span class="amount" :class="monthSummary(t.date).total >= 0 ? 'positive' : 'negative'">{{ formatAmount(monthSummary(t.date).total) }}</span>
+                <span class="amount" :class="monthHeaders.get(index).total >= 0 ? 'positive' : 'negative'">{{ formatAmount(monthHeaders.get(index).total) }}</span>
               </span>
             </th>
           </tr>
@@ -245,14 +245,8 @@
     </div>
     <SkeletonRows v-else-if="!transactionsLoaded" label="Chargement des transactions…" :columns="['3%', '10%', '10%', '16%', '20%', '18%', '9%']" :rows="10" />
     <div v-else class="empty-state">
-      <span>{{
-        !accounts.length
-          ? "Créez d'abord un compte pour ajouter des transactions."
-          : searchQuery.trim()
-            ? "Aucune transaction ne correspond à cette recherche."
-            : 'Aucune transaction pour ce filtre.'
-      }}</span>
-      <button v-if="accounts.length && searchQuery.trim()" type="button" class="btn secondary" @click="searchQuery = ''">Effacer la recherche</button>
+      <span>{{ emptyListMessage }}</span>
+      <button v-if="accounts.length && hasSearch" type="button" class="btn secondary" @click="searchQuery = ''">Effacer la recherche</button>
     </div>
 
     <TransactionCreateModal
@@ -262,6 +256,7 @@
       :payees="payees"
       :payee-index="payeeByNormalizedName"
       :categories="flatCategories"
+      :saving="creating"
       @close="newTransactionDraft = null"
       @submit="save"
     />
@@ -292,46 +287,44 @@
 </template>
 
 <script setup>
-import { notify, askConfirm } from '../services/feedback'
+import { notify } from '../services/feedback'
 import { useLastAction } from '../services/lastAction'
 import UndoBar from '../components/UndoBar.vue'
 import { ref, onMounted, computed, watch, nextTick } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
-import {
-  TransactionsAPI
-} from '../services/api'
+import { TransactionsAPI } from '../services/api'
 import { dataStore } from '../services/dataStore'
-import { previousTransactionPayload, restorationSnapshots } from '../services/undoRestore'
+import { restorationSnapshots } from '../services/undoRestore'
 import { parseAmountQuery } from '../services/search'
 import { buildSearchIndex, filterByStatusAndPeriod, filterBySearch } from '../services/transactionFilters'
 import { flattenCategories, needsCategory } from '../services/categories'
+import { indexPayeesByName } from '../services/payee'
 import TransactionRow from '../components/TransactionRow.vue'
 import TransactionCreateModal from '../components/TransactionCreateModal.vue'
 import TransactionSelectionBar from '../components/TransactionSelectionBar.vue'
 import TransactionBulkEditModal from '../components/TransactionBulkEditModal.vue'
 import TransactionSplitModal from '../components/TransactionSplitModal.vue'
-import { neighborRowId, restoreFocusToRow } from '../services/rowKeyboard'
 import { useRowSelection } from '../services/rowSelection'
 import { DEFAULT_TRANSACTION_SORT, TRANSACTION_SORT_DIRECTIONS, isChronologicalSort, sortTransactions } from '../services/transactionSort'
 import { ariaSortOf, nextSort, sortIconOf } from '../services/tableSort'
 import MonthYearFilter from '../components/MonthYearFilter.vue'
 import SkeletonRows from '../components/SkeletonRows.vue'
-import { formatMonthHeading, monthKey, startsNewMonth, summarizeByMonth } from '../services/monthGroups'
+import { monthHeadersByIndex, summarizeByMonth } from '../services/monthGroups'
 import Icon from '../components/Icon.vue'
 import TransactionsSubNav from './TransactionsSubNav.vue'
 import AccountSummaryBar from '../components/AccountSummaryBar.vue'
 import { formatAmount, pluralize, toLocalIsoDate } from '../services/format'
 import { downloadCsv, safeFileName, transactionsToCsv } from '../services/csvExport'
 import { accountOptionLabel, activeAccounts, runningBalanceById } from '../services/accounts'
-import { alertApiError } from '../services/errors'
+import { alertApiError, refreshAfterSavedAction } from '../services/errors'
 import { useProgressiveList } from '../services/progressiveList'
 import { useElementHeight } from '../services/elementHeight'
 import { useTransactionCreation } from '../services/transactionCreation'
 import { useTransactionBulkActions } from '../services/transactionBulkActions'
 import { useTransactionSplit } from '../services/transactionSplit'
-import { DRILL_DOWN_QUERY_KEYS, drillDownMatcher, hasSmoothedContribution, parseDrillDown } from '../services/drillDown'
-
-const route = useRoute()
+import { useTransactionRowActions } from '../services/transactionRowActions'
+import { drillDownMatcher, hasSmoothedContribution } from '../services/drillDown'
+import { useTransactionsRouteQuery } from '../services/transactionsRouteQuery'
+import { useRouteActions } from '../services/routeActions'
 
 /*
  * Barre de filtres collée en haut pendant le défilement (CSS, voir
@@ -343,8 +336,6 @@ const route = useRoute()
 const toolbarEl = ref(null)
 const toolbarHeight = useElementHeight(toolbarEl)
 const stickyOffsetStyle = computed(() => ({ '--tx-toolbar-height': `${toolbarHeight.value}px` }))
-
-const router = useRouter()
 
 const filterAccount = ref(null)
 const filterMonth = ref(null)
@@ -406,15 +397,20 @@ function offerRestore(label, snapshots) {
 }
 
 /** Nouvelle transaction, vierge ou dupliquée (fenêtre TransactionCreateModal.vue). */
-const { newTransactionDraft, openCreate, duplicateTransaction, save } =
+const { newTransactionDraft, openCreate, duplicateTransaction, save, creating } =
   useTransactionCreation({ entryAccounts, filterAccount, load, setLastAction })
 
-// --- Édition inline ---
-// L'etat du formulaire d'edition (editForm) vit desormais localement dans
-// TransactionRow.vue : seul l'id de la ligne en cours d'edition reste ici,
-// pour garantir qu'une seule ligne est editee a la fois. Voir le commentaire
-// en tete de TransactionRow.vue pour le detail de l'optimisation.
-const editingId = ref(null)
+/** Édition en ligne, suppression et bascules d'une seule transaction (voir services/transactionRowActions.js). */
+const {
+  editingId, startEdit, cancelEdit, confirmEdit, remove, togglePeriodic, toggleExceptional, toggleValidated
+} = useTransactionRowActions({
+  transactions,
+  visibleRows: () => pagedTransactions.value,
+  load,
+  setLastAction,
+  offerRestore,
+  snapshotsBeforeDeletion
+})
 
 /**
  * Sélection multiple (cases à cocher) pour l'édition et la suppression en
@@ -561,16 +557,21 @@ const {
  */
 const monthSummaries = computed(() => summarizeByMonth(filteredTransactions.value))
 
-/** Intertitre de mois avant la ligne `index` : seulement en ordre chronologique (sinon les mois s'entremêlent). */
-function monthStartsAt(index) {
-  return isChronologicalSort(sort.value) && startsNewMonth(pagedTransactions.value, index)
-}
+/** Intertitres par index de ligne du lot affiché : seulement en ordre chronologique (sinon les mois s'entremêlent). */
+const monthHeaders = computed(() =>
+  isChronologicalSort(sort.value) ? monthHeadersByIndex(pagedTransactions.value, monthSummaries.value) : new Map()
+)
 
-function monthSummary(isoDate) {
-  return monthSummaries.value.get(monthKey(isoDate)) || { count: 0, total: 0 }
-}
+/** Colonnes du tableau (voir le colgroup) : 13 avec la colonne Solde, 12 sinon. */
+const tableColumnCount = computed(() => (showBalance.value ? 13 : 12))
 
-const monthHeading = formatMonthHeading
+const hasSearch = computed(() => searchQuery.value.trim() !== '')
+
+const emptyListMessage = computed(() => {
+  if (!accounts.value.length) return "Créez d'abord un compte pour ajouter des transactions."
+  if (hasSearch.value) return 'Aucune transaction ne correspond à cette recherche.'
+  return 'Aucune transaction pour ce filtre.'
+})
 
 /**
  * Recherche par montant avec operateur (">", "<", "=") : filtree localement
@@ -674,13 +675,14 @@ const todayIso = toLocalIsoDate()
  * suivent : une saisie peut en créer un, une suppression en retirer un devenu
  * orphelin, et l'autocomplétion doit le refléter tout de suite.
  */
+/** Rechargement après une action (voir refreshAfterSavedAction : un échec n'est pas propagé). */
 function load() {
-  return Promise.all([dataStore.refreshTransactions(), dataStore.refreshPayees()])
+  return refreshAfterSavedAction(() => Promise.all([dataStore.refreshTransactions(), dataStore.refreshPayees()]))
 }
 
 /**
  * Categorisation automatique par tiers : un tiers connu (page "Tiers") peut
- * avoir une seule categorie par defaut (Payee#category cote backend). Quand
+ * avoir une seule categorie par defaut (Tiers#category cote backend). Quand
  * l'utilisateur saisit/selectionne un tiers reconnu dans le formulaire, ce
  * champ est rempli avec la categorie par defaut du tiers — y COMPRIS si une
  * categorie etait deja renseignee (ex : deja pre-remplie a tort par un tiers
@@ -688,119 +690,39 @@ function load() {
  * services/payee.js#findPayeeByName) : c'est le fait de choisir/changer explicitement le tiers qui
  * declenche la mise a jour, jamais un rafraichissement en arriere-plan.
  * Ce pre-remplissage est desormais la SEULE source de la categorie par
- * defaut du tiers : le backend (TransactionService#applyPayload) applique la
+ * defaut du tiers : le backend (ServiceTransaction#applyPayload) applique la
  * categorie du payload telle quelle, y compris null (transaction rendue non
  * categorisee) — il ne la reapplique plus depuis le tiers, sans quoi effacer
  * volontairement la categorie d'une transaction deja categorisee (bouton ✕ de
  * CategoryAutocomplete) etait silencieusement annule des que son tiers avait
  * une categorie par defaut.
+ *
+ * Index des tiers par nom normalise, memoise (recalcule uniquement quand la
+ * liste des tiers change, pas a chaque frappe) : evite un scan lineaire de
+ * tous les tiers a chaque caractere tape dans le champ Tiers. Les homonymes
+ * sont departages par montant, voir services/payee.js#findPayeeByName.
  */
-// Indexe les tiers par nom normalise, memoise (recalcule uniquement quand
-// la liste des tiers change, pas a chaque frappe) : evite un scan lineaire
-// de tous les tiers a chaque caractere tape dans le champ Tiers. Un nom peut
-// correspondre a PLUSIEURS tiers (voir Tiers#amount : "Bouygues" a 10€ et a
-// 20€ sont deux tiers distincts avec le meme nom affiche), d'ou le tableau
-// plutot qu'un seul tiers par nom — voir services/payee.js#findPayeeByName,
-// qui les departage par montant.
-const payeeByNormalizedName = computed(() => {
-  const map = new Map()
-  for (const p of payees.value) {
-    if (!p.name) continue
-    const key = p.name.trim().toLowerCase()
-    const list = map.get(key)
-    if (list) list.push(p)
-    else map.set(key, [p])
-  }
-  return map
+const payeeByNormalizedName = computed(() => indexPayeesByName(payees.value))
+
+/** Paramètres d'URL : recherche, filtres et critères du tableau de bord (voir services/transactionsRouteQuery.js). */
+const { applyRouteQuery, clearDrillDown } = useTransactionsRouteQuery({
+  filters: { searchQuery, pendingOnly, uncategorizedOnly, filterAccount, filterMonth, filterYear, drillDown },
+  isLoaded: () => dataStore.state.loaded.transactions
 })
 
-/* --- Édition inline : clic sur une ligne --- */
-
-function startEdit(t) {
-  // Un virement est modifiable : date, montant, mémo et validation sont
-  // répercutés sur l'autre côté par le backend (voir ServiceTransaction#syncTransferTwin).
-  editingId.value = t.id
-}
-
-function cancelEdit() {
-  editingId.value = null
-}
-
-async function confirmEdit(payload) {
-  if (!editingId.value) return
-  const id = editingId.value
-  const before = transactions.value.find(t => t.id === id)
-  // editingId n'est efface qu'apres le succes de l'appel : sinon, un echec
-  // (validation, reseau) fermait silencieusement l'edition sans que rien ne
-  // soit enregistre ni explique a l'utilisateur, qui devait tout retaper
-  // sans comprendre pourquoi. En laissant l'edition ouverte, TransactionRow
-  // (qui garde editForm en etat local tant que isEditing reste vrai) ne
-  // perd pas la saisie en cours.
-  let saved
-  try {
-    saved = await TransactionsAPI.update(id, payload)
-  } catch (e) {
-    alertApiError('Erreur lors de la modification', e)
-    return
-  }
-  editingId.value = null
-  dataStore.showSavedTransaction(saved)
-  await load()
-  if (before) {
-    const previousPayload = previousTransactionPayload(before)
-    setLastAction('Transaction modifiée', async () => {
-      await TransactionsAPI.update(id, previousPayload)
-      await load()
-    })
-  }
-}
-
-async function remove(transaction) {
-  if (!(await askConfirm('Supprimer cette transaction ?'))) return
-  const snapshots = snapshotsBeforeDeletion([transaction])
-  const nextFocusId = neighborRowId(pagedTransactions.value, transaction.id)
-  try {
-    await TransactionsAPI.remove(transaction.id)
-    dataStore.hideDeletedTransactions([transaction.id])
-    await load()
-    if (nextFocusId != null) restoreFocusToRow(`tr[data-transaction-id="${nextFocusId}"]`)
-    notify('Transaction supprimée.', 'success')
-    offerRestore('Transaction supprimée', snapshots)
-  } catch (e) {
-    alertApiError('Erreur lors de la suppression de la transaction', e)
-  }
-}
+/** Vrai si la liste filtrée contient une transaction lissée sur 12 mois au tableau de bord (total différent du montant cliqué). */
+const drillDownHasSmoothed = computed(() =>
+  !!drillDown.value && hasSmoothedContribution(transactions.value, drillDown.value, categoriesById.value)
+)
 
 /**
- * Bascule d'un drapeau booleen d'une transaction (une bascule etant sa propre
- * inverse, l'annulation rejoue simplement le meme appel). Aucun solde ne
- * change : seule la transaction renvoyee est appliquee, sans retelecharger
- * toute la liste a chaque clic.
+ * Page prête : données chargées et paramètres d'URL appliqués. Les actions
+ * de la palette l'attendent, pour exporter avec les filtres de l'URL et ne
+ * pas ouvrir la création avant de connaître les comptes. Jamais résolue si
+ * le chargement échoue (l'erreur est déjà affichée) : l'action n'a pas lieu.
  */
-async function toggleFlag(apiCall, transaction, label) {
-  const toggle = async () => dataStore.applyTransactionUpdate(await apiCall(transaction.id))
-  try {
-    await toggle()
-    setLastAction(label, toggle)
-  } catch (e) {
-    alertApiError('Erreur lors de la modification de la transaction', e)
-  }
-}
-
-/** Bascule directement le statut "dépense périodique" sans passer par l'édition complète. */
-function togglePeriodic(transaction) {
-  return toggleFlag(TransactionsAPI.togglePeriodicExpense, transaction, 'Statut "dépense périodique" modifié')
-}
-
-/** Bascule directement le statut "exceptionnelle" sans passer par l'édition complète. */
-function toggleExceptional(transaction) {
-  return toggleFlag(TransactionsAPI.toggleExceptional, transaction, 'Statut "exceptionnelle" modifié')
-}
-
-/** Bascule le statut validée/en attente d'une seule transaction. */
-function toggleValidated(transaction) {
-  return toggleFlag(TransactionsAPI.toggleValidated, transaction, 'Statut "validée" modifié')
-}
+let markPageReady
+const pageReady = new Promise(resolve => { markPageReady = resolve })
 
 onMounted(async () => {
   // Si le prechargement lance au demarrage de l'app est deja termine (cas
@@ -818,80 +740,24 @@ onMounted(async () => {
   // le prechargement (cree ailleurs, autre onglet...).
   dataStore.revalidate()
 
-  applyRouteQuery(route.query)
+  applyRouteQuery()
+  markPageReady()
 })
 
-/**
- * Paramètres d'URL reconnus (liens internes, palette de commandes Ctrl+K) :
- * - edit=<id>   : ouvre la transaction en édition (« À traiter » > « Modifier ») ;
- * - search=<t>  : pré-remplit la recherche ;
- * - pending=1 / uncategorized=1 : active le filtre « À traiter » / « Sans catégorie » ;
- * - account=<id> : filtre sur ce compte (lien « opérations en attente » du rapprochement) ;
- * - new=1       : ouvre la fenêtre de création ;
- * - export=csv  : exporte les transactions affichées (palette « Exporter les transactions en CSV »).
- * Réappliqués à chaque changement de query : la page n'est pas remontée
- * quand on y navigue alors qu'elle est déjà affichée.
- */
-function applyRouteQuery(query) {
-  const editId = query.edit ? Number(query.edit) : null
-  if (editId) {
-    const target = transactions.value.find(t => t.id === editId)
-    if (target) startEdit(target)
-  }
-  if (typeof query.search === 'string') searchQuery.value = query.search
-  if (query.uncategorized) uncategorizedOnly.value = true
-  drillDown.value = parseDrillDown(query)
-  if (drillDown.value) {
-    // La période du tableau de bord remplace le filtre mois/année de la page.
-    filterMonth.value = null
-    filterYear.value = null
-  }
-  if (query.pending) pendingOnly.value = true
-  const accountId = query.account ? Number(query.account) : null
-  if (accountId) filterAccount.value = accountId
-  if (query.new && entryAccounts.value.length) {
-    openCreate()
-    // Retire "new" de l'URL : un retour arrière ou un nouveau raccourci
-    // (touche N, palette) doit pouvoir rouvrir la création.
-    const rest = { ...query }
-    delete rest.new
-    router.replace({ query: rest })
-  }
-  if (query.export === 'csv') {
-    // Après application des filtres ci-dessus (et calcul de la liste
-    // filtrée) ; retiré de l'URL pour pouvoir relancer la commande.
-    nextTick(exportCsv)
-    const rest = { ...query }
-    delete rest.export
-    router.replace({ query: rest })
+/** Actions lancées depuis la palette de commandes (Ctrl+K) ou la touche N, voir services/routeActions.js. */
+function afterPageReady(action) {
+  return async () => {
+    await pageReady
+    await nextTick()
+    action()
   }
 }
 
-/** Vrai si la liste filtrée contient une transaction lissée sur 12 mois au tableau de bord (total différent du montant cliqué). */
-const drillDownHasSmoothed = computed(() =>
-  !!drillDown.value && hasSmoothedContribution(transactions.value, drillDown.value, categoriesById.value)
-)
-
-/** Retire le filtre du tableau de bord (et « Sans catégorie » qu'il avait activé) : retour à la liste complète. */
-function clearDrillDown() {
-  if (route.query.uncategorized && drillDown.value) uncategorizedOnly.value = false
-  drillDown.value = null
-  const rest = { ...route.query }
-  for (const key of DRILL_DOWN_QUERY_KEYS) delete rest[key]
-  router.replace({ query: rest })
-}
-
-watch(() => route.query, (query) => {
-  if (dataStore.state.loaded.transactions) applyRouteQuery(query)
-})
-
-// ?search= ne sert qu'à pré-remplir : dès que la recherche est modifiée ou
-// effacée, on le retire de l'URL pour qu'un rechargement ne la remette pas.
-watch(searchQuery, (query) => {
-  if (route.query.search === undefined || query === route.query.search) return
-  const rest = { ...route.query }
-  delete rest.search
-  router.replace({ query: rest })
+useRouteActions({
+  'new-transaction': afterPageReady(() => {
+    if (entryAccounts.value.length) openCreate()
+  }),
+  'export-csv': afterPageReady(exportCsv)
 })
 </script>
 
@@ -902,9 +768,6 @@ watch(searchQuery, (query) => {
 .transactions-table :deep(td:is(.cell-select, .cell-status)) { text-overflow: clip; }
 /* Recherche : poussée à droite de la barre d'outils (largeur gérée plus bas, voir #tx-search). */
 .search-field { margin-left: auto; }
-/* Explication sous le titre des fenêtres de modification groupée et de découpage. */
-/* Fenêtre « Nouvelle transaction » : bascule Dépense / Revenu sur la ligne
-   du libellé, pour laisser toute la largeur au champ montant. */
 /* Filtre reçu du tableau de bord : pastille active avec bouton de retrait. */
 .drill-down-filter { display: flex; flex-direction: column; gap: 6px; }
 .drill-down-chip { gap: 6px; padding-right: 4px; cursor: default; }
@@ -929,8 +792,8 @@ watch(searchQuery, (query) => {
  * plutot qu'un scroll confine au tableau.
  */
 .table-scroll {
-  border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
   background: var(--ink-900);
   box-shadow: var(--shadow-sm);
 }
@@ -1053,20 +916,20 @@ watch(searchQuery, (query) => {
 .toolbar-divider {
   align-self: stretch;
   width: 1px;
-  margin: 2px 2px;
-  background: var(--line);
+  margin: 2px 3px 0;
+  background: var(--line-strong);
 }
 .toolbar-actions {
   display: flex;
   align-items: center;
   align-self: flex-end;
-  gap: 10px;
+  gap: 7px;
   flex-wrap: wrap;
 }
 
 .text-hint {
   font-size: 12px;
-  color: var(--text-faint);
+  color: var(--text-muted);
   margin-top: 4px;
   line-height: 1.4;
 }
@@ -1142,16 +1005,6 @@ watch(searchQuery, (query) => {
   min-width: 0 !important;
 }
 
-.transactions-toolbar .toolbar-divider {
-  align-self: stretch;
-  margin: 2px 3px 0;
-  background: var(--line-strong);
-}
-
-.transactions-toolbar .toolbar-actions {
-  gap: 7px;
-}
-
 .transactions-toolbar .toolbar-actions .btn {
   min-height: 36px;
   white-space: nowrap;
@@ -1165,12 +1018,6 @@ watch(searchQuery, (query) => {
 .transactions-toolbar .chip.active {
   background: var(--brand);
   color: var(--brand-text);
-}
-
-.transactions-page .table-scroll {
-  border-color: var(--line-strong);
-  border-radius: 12px;
-  box-shadow: var(--shadow-sm);
 }
 
 .transactions-page .transactions-table {
@@ -1228,10 +1075,6 @@ watch(searchQuery, (query) => {
   justify-content: space-between;
   min-height: 34px;
   padding: 0 4px;
-}
-
-.transactions-page .text-hint {
-  color: var(--text-muted);
 }
 
 @media (max-width: 1180px) {

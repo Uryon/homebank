@@ -41,13 +41,13 @@ export function planPayeeMergeRestore({ payees, transactions }, sourceIds, targe
 export async function restorePayeeMerge(plan, api) {
   if (plan.target) await api.payees.update(plan.target.id, payeeFields(plan.target))
   for (const source of plan.sources) {
-    const created = await api.payees.create(source.fields)
+    const created = await api.payees.restore(source.fields)
     if (source.transactionIds.length) {
       await api.transactions.bulkUpdate({ ids: source.transactionIds, payeeProvided: true, payeeId: created.id })
     }
   }
   if (plan.target) {
     const remaining = await api.payees.list()
-    if (!remaining.some(p => p.id === plan.target.id)) await api.payees.create(payeeFields(plan.target))
+    if (!remaining.some(p => p.id === plan.target.id)) await api.payees.restore(payeeFields(plan.target))
   }
 }

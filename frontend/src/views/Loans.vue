@@ -18,7 +18,11 @@
       >
         <div class="loan-head">
           <div class="loan-title">
-            <div class="stat-label">{{ l.name }}</div>
+            <!-- Bouton : la carte entière reste cliquable à la souris, mais seul un bouton se choisit au clavier. -->
+            <div class="stat-label">
+              <button type="button" class="loan-select" :aria-pressed="selectedId === l.id"
+                      :title="'Afficher l’échéancier de ' + l.name" @click.stop="select(l.id)">{{ l.name }}</button>
+            </div>
             <div class="stat-value"><Money :value="Number(l.currentRemainingBalance)" /></div>
             <div class="loan-sub">capital restant dû</div>
           </div>
@@ -110,8 +114,8 @@
     </div>
 
     <!-- Modal creation/edition -->
-    <div v-if="showModal" class="modal-overlay" @click.self="showModal = false">
-      <div v-dialog="() => (showModal = false)" class="modal" role="dialog" aria-modal="true">
+    <dialog v-if="showModal" v-dialog="() => (showModal = false)" class="modal-overlay" @click.self="showModal = false">
+      <div class="modal">
         <h2>{{ editing ? 'Modifier le prêt' : 'Nouveau prêt' }}</h2>
         <div class="form-grid">
           <div class="form-field span-2">
@@ -126,7 +130,8 @@
           </div>
           <div class="form-field">
             <label for="loan-rate">Taux annuel (%)</label>
-            <input id="loan-rate" v-model.number="form.annualRate" type="number" step="0.001" min="0" placeholder="Ex : 3.25" />
+            <input id="loan-rate" v-model.number="form.annualRate" type="number" step="0.001" min="0" placeholder="Ex : 3.25" v-bind="invalidAttrs('annualRate')" @input="clear('annualRate')" />
+            <FieldError id="loan-rate-error" :message="errors.annualRate" />
           </div>
           <div class="form-field">
             <label for="loan-term">Durée (mois)</label>
@@ -135,7 +140,8 @@
           </div>
           <div class="form-field">
             <label for="loan-start-date">Date de la 1ère mensualité</label>
-            <input id="loan-start-date" v-model="form.startDate" type="date" :min="MIN_DATE" :max="MAX_DATE" />
+            <input id="loan-start-date" v-model="form.startDate" type="date" :min="MIN_DATE" :max="MAX_DATE" v-bind="invalidAttrs('startDate')" @input="clear('startDate')" />
+            <FieldError id="loan-start-date-error" :message="errors.startDate" />
           </div>
           <div class="form-field">
             <label for="loan-monthly-payment">Mensualité (hors assurance)</label>
@@ -157,10 +163,10 @@
         </div>
         <div class="modal-actions">
           <button class="btn secondary" @click="showModal = false">Annuler</button>
-          <button class="btn" @click="save">Enregistrer</button>
+          <button class="btn" :disabled="savingLoan" @click="save">{{ savingLoan ? 'Enregistrement…' : 'Enregistrer' }}</button>
         </div>
       </div>
-    </div>
+    </dialog>
 
     <UndoBar :action="lastAction" :undoing="undoing" @undo="runLastAction" />
   </div>
@@ -174,11 +180,11 @@ import Chart from '../services/chart'
 import { LoansAPI } from '../services/api'
 import { MAX_DATE, MIN_DATE, formatAmount, formatRate, toLocalIsoDate } from '../services/format'
 import {
-  MAX_TERM_MONTHS, formatScheduleDate as formatDate, loanPayload, markCurrentRow, monthlyPaymentFor,
+  MAX_TERM_MONTHS, annualRateError, formatScheduleDate as formatDate, loanPayload, markCurrentRow, monthlyPaymentFor,
   ownedAmount, ownedPercent, progressPercent, termMonthsError, totalMonthly
 } from '../services/loanMath'
 import { loanBalanceChartConfig } from '../services/loanChart'
-import { alertApiError } from '../services/errors'
+import { alertApiError, refreshAfterSavedAction } from '../services/errors'
 import { readChartColors } from '../services/chartTheme'
 import { effectiveTheme } from '../services/theme'
 import AmountInput from '../components/AmountInput.vue'
@@ -188,6 +194,8 @@ import Icon from '../components/Icon.vue'
 import Money from '../components/Money.vue'
 import UndoBar from '../components/UndoBar.vue'
 import { useLastAction } from '../services/lastAction'
+import { dataStore } from '../services/dataStore'
+import { onReconnect } from '../services/reconnect'
 
 const loans = ref([])
 const selectedId = ref(null)
@@ -244,14 +252,54 @@ async function loadLoans() {
   }
 }
 
-async function loadSchedule(id) {
+/** Numéro du dernier chargement d'échéancier lancé : seul celui-là est affiché. */
+let scheduleRequest = 0
+
+/**
+ * Charge et affiche l'échéancier du prêt sélectionné (vide sans sélection).
+ * Une réponse arrivée après un autre choix de prêt est ignorée : sinon, deux
+ * clics rapprochés pouvaient afficher l'échéancier du premier prêt sous le
+ * second. Un échec n'efface que l'échéancier, sans toucher aux prêts.
+ */
+async function refreshSchedule() {
+  const request = ++scheduleRequest
+  const id = selectedId.value
+  if (!id) {
+    schedule.value = []
+    return
+  }
+  let rows
+  try {
+    rows = (await LoansAPI.schedule(id)).rows
+  } catch (e) {
+    if (request !== scheduleRequest) return
+    schedule.value = []
+    alertApiError('Impossible de charger le tableau d’amortissement', e)
+    return
+  }
+  if (request !== scheduleRequest) return
   currentRowNode = null
-  const data = await LoansAPI.schedule(id)
-  schedule.value = data.rows
+  schedule.value = rows
   await nextTick()
   renderChart()
   await nextTick()
   scrollToCurrentRow()
+}
+
+/**
+ * Recharge les prêts après une modification, puis l'échéancier affiché si le
+ * prêt sélectionné n'a pas changé (sinon, le watch de selectedId s'en charge :
+ * le recharger ici aussi faisait deux appels).
+ */
+/** Rechargement des prêts après une action déjà enregistrée : un échec est signalé sans être propagé (voir refreshAfterSavedAction). */
+function reloadLoans() {
+  return refreshAfterSavedAction(loadLoans)
+}
+
+async function reloadAfterChange() {
+  const selectedBefore = selectedId.value
+  await reloadLoans()
+  if (selectedBefore && selectedId.value === selectedBefore) await refreshSchedule()
 }
 
 function setRowRef(row, el) {
@@ -291,7 +339,9 @@ function renderChart() {
 const { errors, check, clear, invalidAttrs } = useFieldErrors({
   name: 'loan-name',
   principal: 'loan-principal',
+  annualRate: 'loan-rate',
   termMonths: 'loan-term',
+  startDate: 'loan-start-date',
   monthlyPayment: 'loan-monthly-payment'
 })
 
@@ -305,30 +355,29 @@ function openCreate() {
 function openEdit(loan) {
   editing.value = loan
   clear()
-  form.value = {
-    name: loan.name,
-    principal: loan.principal,
-    annualRate: loan.annualRate,
-    termMonths: loan.termMonths,
-    startDate: loan.startDate,
-    monthlyPayment: loan.monthlyPayment,
-    monthlyInsurance: loan.monthlyInsurance,
-    notes: loan.notes || ''
-  }
+  form.value = { ...loanPayload(loan), notes: loan.notes || '' }
   showModal.value = true
 }
 
+/** Enregistrement en cours : un double clic créait deux prêts identiques. */
+const savingLoan = ref(false)
+
 async function save() {
+  if (savingLoan.value) return
   const f = form.value
   const valid = check({
     name: f.name.trim() ? '' : 'Saisissez le nom du prêt.',
     principal: f.principal ? '' : 'Saisissez le capital emprunté.',
+    annualRate: annualRateError(f.annualRate),
     termMonths: termMonthsError(f.termMonths),
+    startDate: f.startDate ? '' : 'Saisissez la date de la 1ère mensualité.',
     monthlyPayment: f.monthlyPayment ? '' : 'Saisissez la mensualité.'
   })
   if (!valid) return
+  savingLoan.value = true
   try {
     let undo
+    let created = null
     if (editing.value) {
       // Paramètres d'avant la modification, pour le bouton « Annuler ».
       const { id } = editing.value
@@ -336,8 +385,7 @@ async function save() {
       await LoansAPI.update(id, form.value)
       undo = { label: 'Prêt modifié', run: () => LoansAPI.update(id, previous) }
     } else {
-      const created = await LoansAPI.create(form.value)
-      selectedId.value = created.id
+      created = await LoansAPI.create(form.value)
       undo = {
         label: 'Prêt créé',
         run: async () => {
@@ -347,18 +395,24 @@ async function save() {
       }
     }
     showModal.value = false
-    notify(editing.value ? 'Prêt modifié.' : 'Prêt créé.', 'success')
-    await loadLoans()
-    // Si le pret modifie est celui actuellement affiche, on rafraichit aussi
-    // son echeancier (les parametres ont pu changer : taux, mensualite...).
-    if (selectedId.value) await loadSchedule(selectedId.value)
+    notify(created ? 'Prêt créé.' : 'Prêt modifié.', 'success')
     setLastAction(undo.label, async () => {
       await undo.run()
-      await loadLoans()
-      if (selectedId.value) await loadSchedule(selectedId.value)
+      await reloadAfterChange()
     })
+    // Échéancier rechargé (paramètres modifiés : taux, mensualité…) ou, pour
+    // un nouveau prêt, sélectionné une fois présent dans la liste (le watch
+    // de selectedId charge alors son échéancier).
+    if (created) {
+      await reloadLoans()
+      selectedId.value = created.id
+    } else {
+      await reloadAfterChange()
+    }
   } catch (e) {
     alertApiError('Erreur lors de l’enregistrement du prêt', e)
+  } finally {
+    savingLoan.value = false
   }
 }
 
@@ -371,11 +425,11 @@ async function remove(loan) {
     await LoansAPI.remove(loan.id)
     notify('Prêt supprimé.', 'success')
     if (selectedId.value === loan.id) selectedId.value = null
-    await loadLoans()
+    await reloadLoans()
     const payload = loanPayload(loan)
     setLastAction('Prêt supprimé', async () => {
       const restored = await LoansAPI.create(payload)
-      await loadLoans()
+      await reloadLoans()
       selectedId.value = restored.id
     })
   } catch (e) {
@@ -383,18 +437,7 @@ async function remove(loan) {
   }
 }
 
-watch(selectedId, async (id) => {
-  if (!id) {
-    schedule.value = []
-    return
-  }
-  try {
-    await loadSchedule(id)
-  } catch (e) {
-    schedule.value = []
-    alertApiError('Impossible de charger le tableau d’amortissement', e)
-  }
-})
+watch(selectedId, refreshSchedule)
 
 /**
  * Premier chargement de la page : « loading », « failed » ou « done ».
@@ -415,6 +458,9 @@ async function loadInitial() {
 }
 
 onMounted(loadInitial)
+
+/** Serveur de nouveau joignable (voir services/reconnect.js) : un premier chargement en échec est relancé. */
+onReconnect(() => dataStore.state.loadFailed, () => { if (initialLoad.value === 'failed') loadInitial() })
 
 // Actions lancées depuis la palette de commandes (Ctrl+K), voir services/routeActions.js.
 useRouteActions({ 'new-loan': openCreate })
@@ -477,6 +523,23 @@ useRouteActions({ 'new-loan': openCreate })
 .loan-card.active {
   border-color: var(--azure);
 }
+/* Nom du prêt : bouton de sélection dessiné comme le libellé qu'il remplace. */
+.loan-select {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.loan-select:focus-visible {
+  outline: 2px solid var(--azure);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
 .loan-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
 .loan-sub { font-size: 12.5px; color: var(--text-muted); margin-top: 2px; }
 .loan-progress-head { display: flex; justify-content: space-between; margin-top: 18px; font-size: 13px; color: var(--text-muted); }
@@ -484,7 +547,6 @@ useRouteActions({ 'new-loan': openCreate })
 .loan-owned { font-size: 13px; margin: 0 0 14px; }
 .loan-meta dt { font-size: 12.5px; color: var(--text-muted); }
 .loan-meta dd { margin: 2px 0 0; font-weight: 600; font-variant-numeric: tabular-nums; }
-.loan-meta { margin: 0; }
 .card-title { font-size: 15px; font-weight: 600; letter-spacing: -0.01em; color: var(--text-primary); }
 .loan-progress {
   height: 6px;
@@ -498,6 +560,7 @@ useRouteActions({ 'new-loan': openCreate })
   background: var(--mint);
 }
 .loan-meta {
+  margin: 0;
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 10px;

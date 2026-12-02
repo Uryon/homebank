@@ -15,6 +15,8 @@ import com.homebank.utils.ModePaiement;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -75,38 +77,19 @@ class ServiceTransactionTest {
         assertThatThrownBy(() -> service.splitTransaction(1L, payload)).isInstanceOf(IllegalArgumentException.class);
     }
 
-    @Test
-    void splitTransaction_leveUneExceptionSiLeMontantDeLaPremierePartieEstNulOuZero() {
+    /**
+     * Premiere partie invalide pour une transaction de -100,00 : nulle, de signe
+     * oppose, ou egale (voire superieure) au montant d'origine en valeur absolue.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"0", "30.00", "-100.00"})
+    void splitTransaction_leveUneExceptionSiLaPremierePartieEstInvalide(String premierePartie) {
         Transaction original = transaction(compte(1L), null, LocalDate.of(2026, 1, 1), "-100.00");
         original.setId(1L);
         when(transactionRepository.findById(1L)).thenReturn(Optional.of(original));
 
         DemandeDivisionDTO payload = new DemandeDivisionDTO();
-        payload.setFirstAmount(BigDecimal.ZERO);
-
-        assertThatThrownBy(() -> service.splitTransaction(1L, payload)).isInstanceOf(IllegalArgumentException.class);
-    }
-
-    @Test
-    void splitTransaction_leveUneExceptionSiLeSigneDiffereDuMontantDorigine() {
-        Transaction original = transaction(compte(1L), null, LocalDate.of(2026, 1, 1), "-100.00");
-        original.setId(1L);
-        when(transactionRepository.findById(1L)).thenReturn(Optional.of(original));
-
-        DemandeDivisionDTO payload = new DemandeDivisionDTO();
-        payload.setFirstAmount(new BigDecimal("30.00")); // positif alors que l'original est negatif
-
-        assertThatThrownBy(() -> service.splitTransaction(1L, payload)).isInstanceOf(IllegalArgumentException.class);
-    }
-
-    @Test
-    void splitTransaction_leveUneExceptionSiLaPremierePartieEgaleOuDepasseLeMontantDorigineEnValeurAbsolue() {
-        Transaction original = transaction(compte(1L), null, LocalDate.of(2026, 1, 1), "-100.00");
-        original.setId(1L);
-        when(transactionRepository.findById(1L)).thenReturn(Optional.of(original));
-
-        DemandeDivisionDTO payload = new DemandeDivisionDTO();
-        payload.setFirstAmount(new BigDecimal("-100.00"));
+        payload.setFirstAmount(new BigDecimal(premierePartie));
 
         assertThatThrownBy(() -> service.splitTransaction(1L, payload)).isInstanceOf(IllegalArgumentException.class);
     }
@@ -331,7 +314,8 @@ class ServiceTransactionTest {
         when(transactionRepository.findById(1L)).thenReturn(Optional.of(virement[0]));
         when(accountService.findById(2L)).thenReturn(virement[1].getAccount());
 
-        assertThatThrownBy(() -> service.update(1L, modificationVirement(2L, "-50.00").build()))
+        TransactionDTO modification = modificationVirement(2L, "-50.00").build();
+        assertThatThrownBy(() -> service.update(1L, modification))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("différents");
         verify(transactionRepository, never()).save(any(Transaction.class));
@@ -343,7 +327,8 @@ class ServiceTransactionTest {
         when(transactionRepository.findById(1L)).thenReturn(Optional.of(virement[0]));
         when(accountService.findById(1L)).thenReturn(virement[0].getAccount());
 
-        assertThatThrownBy(() -> service.update(1L, modificationVirement(1L, "0").build()))
+        TransactionDTO modification = modificationVirement(1L, "0").build();
+        assertThatThrownBy(() -> service.update(1L, modification))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("nul");
         verify(transactionRepository, never()).save(any(Transaction.class));
@@ -357,7 +342,8 @@ class ServiceTransactionTest {
         when(transactionRepository.findById(1L)).thenReturn(Optional.of(virement[0]));
         when(accountService.findById(3L)).thenReturn(dollar);
 
-        assertThatThrownBy(() -> service.update(1L, modificationVirement(3L, "-50.00").build()))
+        TransactionDTO modification = modificationVirement(3L, "-50.00").build();
+        assertThatThrownBy(() -> service.update(1L, modification))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("devises différentes");
     }
@@ -969,7 +955,7 @@ class ServiceTransactionTest {
         service.bulkUpdate(demande);
 
         assertThat(seconde.getPayee()).isSameAs(tiers);
-        verify(payeeService, org.mockito.Mockito.times(1)).findAllForMatching();
+        verify(payeeService, times(1)).findAllForMatching();
     }
 
     @Test
@@ -997,7 +983,7 @@ class ServiceTransactionTest {
         t1.setId(1L);
         when(transactionRepository.findAllByIdWithTransferTransaction(List.of(1L))).thenReturn(List.of(t1));
         when(transactionRepository.saveAll(anyList())).thenAnswer(inv -> inv.getArgument(0));
-        when(payeeService.findEntityById(9L)).thenReturn(recree);
+        when(payeeService.findOrRecreate(9L, null)).thenReturn(recree);
         TransactionBulkUpdateDTO payload = bulkPayee(null, 1L);
         payload.setPayeeId(9L);
 
@@ -1008,12 +994,31 @@ class ServiceTransactionTest {
     }
 
     @Test
+    void update_annulationAvecPayeeId_remetCeTiersSansPasserParLesMotifs() {
+        Tiers origine = payee(5L, "Bouygues");
+        Tiers autre = payee(6L, "Bouygues Mel");
+        Transaction t = transaction(compte(1L), autre, LocalDate.of(2026, 2, 1), "-10.00");
+        t.setId(1L);
+        when(transactionRepository.findById(1L)).thenReturn(Optional.of(t));
+        when(accountService.findById(1L)).thenReturn(t.getAccount());
+        when(transactionRepository.save(any(Transaction.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(payeeService.findOrRecreate(5L, "Bouygues")).thenReturn(origine);
+
+        TransactionDTO annulation = payloadDepuis(t).payee("Bouygues").payeeId(5L).build();
+        service.update(1L, annulation);
+
+        assertThat(t.getPayee()).isSameAs(origine);
+        verify(payeeService, never()).resolveOrCreate(any(), any());
+    }
+
+    @Test
     void bulkUpdate_transactionIntrouvable_refuseSansRienModifier() {
         Transaction t1 = transaction(compte(1L), null, LocalDate.of(2026, 2, 1), "-3.00");
         t1.setId(1L);
         when(transactionRepository.findAllByIdWithTransferTransaction(List.of(1L, 99L))).thenReturn(List.of(t1));
 
-        assertThatThrownBy(() -> service.bulkUpdate(bulkPayee("Cafe du coin", 1L, 99L)))
+        TransactionBulkUpdateDTO payload = bulkPayee("Cafe du coin", 1L, 99L);
+        assertThatThrownBy(() -> service.bulkUpdate(payload))
                 .isInstanceOf(NoSuchElementException.class)
                 .hasMessageContaining("[99]");
         verify(transactionRepository, never()).saveAll(anyList());
@@ -1022,7 +1027,8 @@ class ServiceTransactionTest {
 
     @Test
     void bulkUpdate_tiersTropLong_refuseAvantDeCreerLeTiers() {
-        assertThatThrownBy(() -> service.bulkUpdate(bulkPayee("x".repeat(300), 1L)))
+        TransactionBulkUpdateDTO payload = bulkPayee("x".repeat(300), 1L);
+        assertThatThrownBy(() -> service.bulkUpdate(payload))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("255 caractères");
         verify(transactionRepository, never()).findAllByIdWithTransferTransaction(any());

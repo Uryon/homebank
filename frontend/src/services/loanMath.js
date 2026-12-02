@@ -6,7 +6,8 @@
 export function monthlyPaymentFor(principal, annualRatePercent, termMonths) {
   const capital = Number(principal)
   const months = Number(termMonths)
-  if (!(capital > 0) || !(months > 0)) return null
+  // NaN (saisie vide ou illisible) refusé explicitement : « capital <= 0 » seul le laisserait passer.
+  if (Number.isNaN(capital) || capital <= 0 || Number.isNaN(months) || months <= 0) return null
   const monthlyRate = Number(annualRatePercent || 0) / 100 / 12
   const payment = monthlyRate === 0
     ? capital / months
@@ -21,6 +22,17 @@ export const MAX_TERM_MONTHS = 600
 export function termMonthsError(termMonths) {
   if (!termMonths) return 'Saisissez la durée en mois.'
   if (termMonths > MAX_TERM_MONTHS) return `La durée ne peut pas dépasser ${MAX_TERM_MONTHS} mois (50 ans).`
+  return ''
+}
+
+/**
+ * Message d'erreur du champ Taux, vide si le taux est valide. Champ vidé :
+ * `v-model.number` donne '' (envoyé null), refusé par ServicePret ; 0 reste
+ * accepté (prêt sans intérêts).
+ */
+export function annualRateError(annualRate) {
+  if (annualRate === '' || annualRate == null) return 'Saisissez le taux (0 pour un prêt sans intérêts).'
+  if (annualRate < 0) return 'Le taux ne peut pas être négatif.'
   return ''
 }
 

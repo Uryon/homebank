@@ -16,6 +16,11 @@ export function splitDuplicateGroups(groups) {
   }
 }
 
+/** Clé stable d'un groupe : l'id de sa première transaction (boutons « en cours » et clés de rendu). */
+export function groupKey(group) {
+  return group.transactions[0].id
+}
+
 /**
  * Occurrence conservée automatiquement dans un groupe : la première déjà
  * validée (rapprochement bancaire, donc plus probablement la "vraie"

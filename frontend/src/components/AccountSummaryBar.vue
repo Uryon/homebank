@@ -37,6 +37,7 @@ import { computed } from 'vue'
 import Money from './Money.vue'
 import { amountToneClass } from '../services/accounts'
 import { formatDate, pluralize, toLocalIsoDate } from '../services/format'
+import { noPayload } from '../services/emitValidators'
 
 const props = defineProps({
   account: { type: Object, required: true },
@@ -47,7 +48,7 @@ const props = defineProps({
   /** Le compte a-t-il au moins une opération ? */
   hasTransactions: { type: Boolean, default: false }
 })
-const emit = defineEmits(['show-pending'])
+const emit = defineEmits({ 'show-pending': noPayload })
 
 const TYPE_LABELS = {
   CHECKING: 'Compte courant',

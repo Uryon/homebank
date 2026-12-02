@@ -84,17 +84,19 @@ public class ServiceSuppressionTransaction {
      */
     @Transactional
     public int deleteBulk(List<Long> ids) {
-        return deleteTransactions(ids, true);
+        return deleteTransactions(ids, true).size();
     }
 
     /**
      * Supprime toutes les transactions en attente (non validees) — pendant
      * equivalent de validateAllPending. Contrairement a deleteBulk, ne laisse
-     * PAS d'empreinte de suppression (recordDeletion) : une transaction en
-     * attente n'a jamais ete rapprochee/confirmee, ce nettoyage sert
+     * PAS d'empreinte de suppression (recordDeletion), et retire leurs lignes
+     * du registre des lignes importees (voir LigneImportee) : une transaction
+     * en attente n'a jamais ete rapprochee/confirmee, ce nettoyage sert
      * generalement a repartir d'une base propre avant un reimport du meme
-     * releve, qui doit alors pouvoir la recreer normalement plutot que de la
-     * rejeter a tort comme doublon.
+     * releve, qui doit alors pouvoir la recreer normalement. Le registre
+     * conserve, ce reimport les comptait en doublons et les perdait sans le
+     * signaler.
      * <p>
      * Un cote de virement en attente dont la jumelle est deja validee est
      * exclu de ce nettoyage : deleteTransactions/unlinkTransferPairs emporte
@@ -107,9 +109,12 @@ public class ServiceSuppressionTransaction {
      * concernees (liste filtree par compte cote frontend : le nombre annonce
      * dans la confirmation doit etre celui reellement supprime) ; la jumelle
      * en attente d'un virement, sur un autre compte, part avec elle.
+     * <p>
+     * Renvoie les ids reellement supprimes, jumelles comprises : le frontend
+     * n'offre d'annuler que ceux-la, sans dependre d'un rechargement de la liste.
      */
     @Transactional
-    public int deleteAllPending(Long accountId) {
+    public List<Long> deleteAllPending(Long accountId) {
         List<Transaction> pending = findPendingWithTransferTransaction(accountId);
         List<Long> pendingIds = new ArrayList<>();
         int skipped = 0;
@@ -124,7 +129,10 @@ public class ServiceSuppressionTransaction {
         if (skipped > 0) {
             log.warn("{} transaction(s) de virement en attente ignorees par le nettoyage : leur jumelle est deja validee (suppression manuelle si besoin)", skipped);
         }
-        return pendingIds.isEmpty() ? 0 : deleteTransactions(pendingIds, false);
+        if (pendingIds.isEmpty()) return List.of();
+        List<Long> deletedIds = deleteTransactions(pendingIds, false);
+        importedLineRepository.deleteByTransactionIds(deletedIds);
+        return deletedIds;
     }
 
     /** Transactions en attente de tous les comptes (accountId null) ou d'un seul, jumelle de virement chargee. */
@@ -173,10 +181,10 @@ public class ServiceSuppressionTransaction {
      */
     @Transactional
     public int undoCreation(List<Long> ids) {
-        int deleted = deleteTransactions(ids, false);
-        importedLineRepository.deleteByTransactionIds(ids);
-        log.info("Creation annulee : {} transaction(s) supprimee(s)", deleted);
-        return deleted;
+        List<Long> deletedIds = deleteTransactions(ids, false);
+        importedLineRepository.deleteByTransactionIds(deletedIds);
+        log.info("Creation annulee : {} transaction(s) supprimee(s)", deletedIds.size());
+        return deletedIds.size();
     }
 
     /**
@@ -186,8 +194,9 @@ public class ServiceSuppressionTransaction {
      * est toujours emportee avec lui, meme si elle n'a pas ete selectionnee
      * elle-meme, pour ne jamais laisser un virement partiellement supprime
      * (les deux se referencent mutuellement, voir createTransfer).
+     * Renvoie les ids des transactions supprimees, jumelles comprises.
      */
-    private int deleteTransactions(List<Long> ids, boolean recordTombstone) {
+    private List<Long> deleteTransactions(List<Long> ids, boolean recordTombstone) {
         if (ids == null || ids.isEmpty()) {
             throw new IllegalArgumentException("Aucune transaction sélectionnée.");
         }
@@ -208,7 +217,7 @@ public class ServiceSuppressionTransaction {
         elagageTiers.apresCommit(orphanCandidates);
         log.info("Suppression en masse de {} transaction(s) (empreinte de suppression : {})", transactions.size(), recordTombstone);
 
-        return transactions.size();
+        return transactions.stream().map(Transaction::getId).toList();
     }
 
     /**

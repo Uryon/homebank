@@ -69,6 +69,12 @@ export const ReportsAPI = {
 export const PayeesAPI = {
     list: () => api.get('/payees').then(r => r.data),
     create: (payload) => api.post('/payees', payload).then(r => r.data),
+    /**
+     * Recréation par une annulation (suppression, fusion) : un homonyme y est
+     * permis, contrairement à une création depuis la page Tiers (voir
+     * ServiceTiers#create).
+     */
+    restore: (payload) => api.post('/payees', payload, { params: { restauration: true } }).then(r => r.data),
     update: (id, payload) => api.put(`/payees/${id}`, payload).then(r => r.data),
     remove: (id) => api.delete(`/payees/${id}`),
     merge: (sourceIds, targetId, pattern) => api.post('/payees/merge', { sourceIds, targetId, pattern }).then(r => r.data),

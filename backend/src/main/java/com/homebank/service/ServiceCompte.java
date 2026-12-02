@@ -1,6 +1,7 @@
 package com.homebank.service;
 
 import com.homebank.dto.CompteDTO;
+import com.homebank.mapper.MappeurCompte;
 import com.homebank.model.Compte;
 import com.homebank.repository.DepotCompte;
 import com.homebank.repository.DepotTransaction;
@@ -28,14 +29,19 @@ public class ServiceCompte {
 
     private final DepotCompte accountRepository;
     private final DepotTransaction transactionRepository;
+    private final MappeurCompte accountMapper;
 
-    public ServiceCompte(DepotCompte accountRepository, DepotTransaction transactionRepository) {
+    public ServiceCompte(DepotCompte accountRepository, DepotTransaction transactionRepository,
+                         MappeurCompte accountMapper) {
         this.accountRepository = accountRepository;
         this.transactionRepository = transactionRepository;
+        this.accountMapper = accountMapper;
     }
 
-    public List<Compte> findAll() {
-        return accountRepository.findAll();
+    public List<CompteDTO> findAll() {
+        return accountRepository.findAll().stream()
+                .map(accountMapper::toDTO)
+                .toList();
     }
 
     public Compte findById(Long id) {
@@ -57,16 +63,16 @@ public class ServiceCompte {
         }
     }
 
-    public Compte create(CompteDTO payload) {
+    public CompteDTO create(CompteDTO payload) {
         ensureUniqueName(trimmedName(payload), null);
         Compte account = new Compte();
         applyPayload(account, payload);
         Compte saved = accountRepository.save(account);
         log.info("Compte cree : {} ({})", saved.getName(), saved.getId());
-        return saved;
+        return accountMapper.toDTO(saved);
     }
 
-    public Compte update(Long id, CompteDTO payload) {
+    public CompteDTO update(Long id, CompteDTO payload) {
         Compte existing = findById(id);
         String previousName = existing.getName();
         String previousCurrency = existing.getCurrency();
@@ -81,7 +87,7 @@ public class ServiceCompte {
         ensureUniqueName(trimmedName(payload), previousName);
         applyPayload(existing, payload);
         ensureCurrencyCanChange(existing, previousCurrency);
-        return accountRepository.save(existing);
+        return accountMapper.toDTO(accountRepository.save(existing));
     }
 
     /**
@@ -112,17 +118,17 @@ public class ServiceCompte {
         }
     }
 
+    /** Nom saisi sans espaces autour ("" s'il manque). */
+    private static String trimmedName(CompteDTO payload) {
+        return payload.getName() != null ? payload.getName().trim() : "";
+    }
+
     /**
      * Valide et applique le payload. Sans cette validation, un champ manquant
      * (ex : solde initial vide) ne remontait qu'a l'insertion SQL (colonnes
      * NOT NULL), avec le message generique de DataIntegrityViolationException
      * ("Impossible de supprimer...") — hors de propos pour une creation.
      */
-    /** Nom saisi sans espaces autour ("" s'il manque). */
-    private static String trimmedName(CompteDTO payload) {
-        return payload.getName() != null ? payload.getName().trim() : "";
-    }
-
     private static void applyPayload(Compte account, CompteDTO payload) {
         String name = trimmedName(payload);
         if (name.isEmpty()) {

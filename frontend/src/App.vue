@@ -97,9 +97,11 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { dataStore } from './services/dataStore'
+import { refreshAfterSavedAction } from './services/errors'
 import { needsCategory } from './services/categories'
 import { pluralize } from './services/format'
 import { pageShortcutIndex } from './services/shortcuts'
+import { routeAction } from './services/routeActions'
 import { accountBalanceRows, activeAccounts, computeNetWorth, sortAccountsForDisplay } from './services/accounts'
 import AccountModal from './components/AccountModal.vue'
 import AppLogo from './components/AppLogo.vue'
@@ -276,7 +278,7 @@ function onGlobalKeydown(event) {
     else paletteOpen.value = true
   } else if (event.key === 'n' || event.key === 'N') {
     event.preventDefault()
-    router.push({ path: '/transactions', query: { new: '1' } })
+    router.push(routeAction('/transactions', 'new-transaction'))
   } else if (event.key === '?') {
     // event.key vaut « ? » quelle que soit la disposition du clavier (Maj+, en AZERTY).
     event.preventDefault()
@@ -295,6 +297,6 @@ function openAccount(account) {
 
 async function onAccountSaved() {
   editingAccount.value = null
-  await dataStore.refreshAccounts()
+  await refreshAfterSavedAction(dataStore.refreshAccounts)
 }
 </script>

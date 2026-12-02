@@ -60,3 +60,14 @@ export function bulkUpdatePayload(ids, touchedFields, values) {
   }
   return payload
 }
+
+/**
+ * Payload d'annulation pour une transaction `id`, à partir de son état
+ * d'avant (voir previousTransactionPayload) : le tiers d'origine est désigné
+ * par son id, pour revenir exactement sur lui (voir ServiceTiers#findOrRecreate).
+ */
+export function bulkUndoPayload(id, touchedFields, before) {
+  const payload = bulkUpdatePayload([id], touchedFields, before)
+  if (touchedFields.payee && before.payeeId != null) payload.payeeId = before.payeeId
+  return payload
+}

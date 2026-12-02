@@ -36,6 +36,7 @@
 import { ref, watch } from 'vue'
 import { parseAmountExpression } from '../services/amountText'
 import { formatAmountForInput as formatForDisplay } from '../services/format'
+import { isOptionalNumber } from '../services/emitValidators'
 
 const props = defineProps({
   modelValue: { type: Number, default: null },
@@ -43,7 +44,10 @@ const props = defineProps({
   // d'associer un <label for="..."> (accessibilite).
   id: { type: String, default: null }
 })
-const emit = defineEmits(['update:modelValue'])
+const emit = defineEmits({
+  /** Montant arrondi au centime, null si le champ est vidé. */
+  'update:modelValue': isOptionalNumber
+})
 
 const inputEl = ref(null)
 const attrTitle = "Tapez un montant, ou un calcul +/- (ex : 21000-500+300) : il s'applique en validant (Entrée ou en quittant le champ)"

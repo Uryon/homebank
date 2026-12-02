@@ -49,6 +49,25 @@ describe('filterBySearch', () => {
     expect(search('0.60')).toEqual([3, 4])
   })
 
+  it('retrouve un montant écrit à la française, avec son symbole', () => {
+    // Les milliers (espace fine de l'affichage) sont couverts dans search.test.js.
+    expect(search('120,60')).toEqual([3])
+    expect(search('120.60')).toEqual([3])
+    expect(search('15,00')).toEqual([2])
+    expect(search('29,99 €')).toEqual([1])
+  })
+
+  it('retrouve un montant exact entre guillemets écrit avec ses centimes', () => {
+    expect(search('"0,60"')).toEqual([4])
+    expect(search('"15,00"')).toEqual([2])
+    expect(search('"-15,00"')).toEqual([2])
+    expect(search('"15,01"')).toEqual([])
+  })
+
+  it('un montant négatif ne retrouve que les dépenses', () => {
+    expect(search('-0,60')).toEqual([4])
+  })
+
   it('compare le montant signé avec un opérateur', () => {
     expect(search('> 100')).toEqual([3])
   })

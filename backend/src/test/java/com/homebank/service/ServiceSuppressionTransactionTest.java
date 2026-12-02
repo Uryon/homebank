@@ -1,6 +1,5 @@
 package com.homebank.service;
 
-import com.homebank.model.Compte;
 import com.homebank.model.Tiers;
 import com.homebank.model.Transaction;
 import com.homebank.repository.DepotLigneImportee;
@@ -117,10 +116,12 @@ class ServiceSuppressionTransactionTest {
         when(transactionRepository.findAllByIdWithTransferTransaction(List.of(1L))).thenReturn(List.of(debit));
         when(transactionRepository.saveAll(anyList())).thenAnswer(inv -> inv.getArgument(0));
 
-        int count = suppressions.deleteAllPending(null);
+        List<Long> deletedIds = suppressions.deleteAllPending(null);
 
-        assertThat(count).isEqualTo(2);
+        assertThat(deletedIds).containsExactly(1L, 2L);
         verify(transactionRepository).deleteAll(List.of(debit, credit));
+        // La jumelle, emportee avec lui, quitte aussi le registre des lignes importees.
+        verify(importedLineRepository).deleteByTransactionIds(List.of(1L, 2L));
     }
 
     @Test
@@ -141,11 +142,12 @@ class ServiceSuppressionTransactionTest {
         credit.setTransferTransaction(debit);
         when(transactionRepository.findByValidatedFalseWithTransferTransaction()).thenReturn(List.of(debit));
 
-        int count = suppressions.deleteAllPending(null);
+        List<Long> deletedIds = suppressions.deleteAllPending(null);
 
-        assertThat(count).isZero();
+        assertThat(deletedIds).isEmpty();
         verify(transactionRepository, never()).deleteAll(anyList());
         verify(transactionRepository, never()).findAllByIdWithTransferTransaction(anyList());
+        verifyNoInteractions(importedLineRepository);
     }
 
     @Test
@@ -155,11 +157,42 @@ class ServiceSuppressionTransactionTest {
         when(transactionRepository.findPendingByAccountIdWithTransferTransaction(1L)).thenReturn(List.of(pending));
         when(transactionRepository.findAllByIdWithTransferTransaction(List.of(1L))).thenReturn(List.of(pending));
 
-        int count = suppressions.deleteAllPending(1L);
+        List<Long> deletedIds = suppressions.deleteAllPending(1L);
 
-        assertThat(count).isEqualTo(1);
+        assertThat(deletedIds).containsExactly(1L);
         verify(transactionRepository).deleteAll(List.of(pending));
         verify(transactionRepository, never()).findByValidatedFalseWithTransferTransaction();
+    }
+
+    @Test
+    void deleteAllPending_rendLesLignesDuReleveReimportablesSansEmpreinte() {
+        // Repartir d'une base propre avant de reimporter le meme releve : ni
+        // empreinte de suppression, ni ligne au registre, sinon le reimport
+        // comptait ces lignes en doublons et les perdait sans le signaler.
+        Transaction importee = transaction(compte(1L), null, LocalDate.of(2026, 3, 1), "-21.40");
+        importee.setId(9L);
+        importee.setBankLabel("CB EPICERIE");
+        when(transactionRepository.findPendingByAccountIdWithTransferTransaction(1L)).thenReturn(List.of(importee));
+        when(transactionRepository.findAllByIdWithTransferTransaction(List.of(9L))).thenReturn(List.of(importee));
+
+        suppressions.deleteAllPending(1L);
+
+        verify(importedLineRepository).deleteByTransactionIds(List.of(9L));
+        verify(deletedTransactionRepository, never()).save(any());
+    }
+
+    @Test
+    void deleteBulk_gardeLesLignesAuRegistre() {
+        // Suppression choisie : empreinte laissee, ligne gardee au registre (le
+        // reimport la signale comme « deja supprimee » au lieu de la recreer).
+        Transaction importee = transaction(compte(1L), null, LocalDate.of(2026, 3, 1), "-21.40");
+        importee.setId(9L);
+        when(transactionRepository.findAllByIdWithTransferTransaction(List.of(9L))).thenReturn(List.of(importee));
+
+        assertThat(suppressions.deleteBulk(List.of(9L))).isEqualTo(1);
+
+        verify(deletedTransactionRepository).save(any());
+        verifyNoInteractions(importedLineRepository);
     }
 
     @Test

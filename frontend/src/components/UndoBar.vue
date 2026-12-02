@@ -1,16 +1,22 @@
 <template>
-  <div v-if="action" class="undo-bar" :class="{ raised }" role="status">
-    <span>{{ action.label }}</span>
-    <button class="btn secondary" :disabled="undoing" @click="emit('undo')">
-      {{ undoing ? 'Annulation…' : 'Annuler' }}<kbd class="undo-kbd">Ctrl+Z</kbd>
-    </button>
-  </div>
+  <!-- Fenêtre ouverte : bandeau déplacé dans son <dialog>, sinon il serait
+       inerte sous le voile (voir topDialog, directives/dialog.js). -->
+  <Teleport :to="topDialog" :disabled="!topDialog">
+    <div v-if="action" class="undo-bar" :class="{ raised }" role="status">
+      <span>{{ action.label }}</span>
+      <button class="btn secondary" :disabled="undoing" @click="emit('undo')">
+        {{ undoing ? 'Annulation…' : 'Annuler' }}<kbd class="undo-kbd">Ctrl+Z</kbd>
+      </button>
+    </div>
+  </Teleport>
 </template>
 
 <script setup>
 /** Bandeau « Annuler » de la dernière action (voir services/lastAction.js), aussi déclenché par Ctrl+Z. */
 import { onBeforeUnmount, onMounted } from 'vue'
 import { isUndoShortcut } from '../services/lastAction'
+import { topDialog } from '../directives/dialog'
+import { noPayload } from '../services/emitValidators'
 
 const props = defineProps({
   // { label, undo } renvoyé par useLastAction, ou null (bandeau masqué).
@@ -20,7 +26,7 @@ const props = defineProps({
   raised: { type: Boolean, default: false }
 })
 
-const emit = defineEmits(['undo'])
+const emit = defineEmits({ undo: noPayload })
 
 function onKeydown(event) {
   if (!props.action || props.undoing || !isUndoShortcut(event)) return
@@ -35,9 +41,9 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
 <style scoped>
 /*
  * Position fixe en bas de l'écran pour rester visible quel que soit le
- * scroll de la page ou du tableau, au-dessus des modales (z-index supérieur à
- * .modal-overlay, voir style.css) au cas où une action serait annulée alors
- * qu'une modale est déjà ouverte.
+ * scroll de la page ou du tableau. Quand une fenêtre est ouverte, le bandeau
+ * est déplacé dans son <dialog> (Teleport ci-dessus) : il reste visible et
+ * cliquable au-dessus d'elle.
  */
 .undo-bar {
   position: fixed;

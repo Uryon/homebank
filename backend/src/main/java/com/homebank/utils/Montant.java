@@ -2,6 +2,7 @@ package com.homebank.utils;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.util.Locale;
 
 /**
  * Montants tels que les stockent les colonnes numeric(19,2). Les ramener au
@@ -28,5 +29,16 @@ public final class Montant {
             throw new IllegalArgumentException(libelle + " est trop élevé.");
         }
         return montant.setScale(CENTIMES, RoundingMode.HALF_UP);
+    }
+
+    /**
+     * Montant ecrit dans un message destine a l'utilisateur, au format
+     * francais : "1 134,56 €" en euro, code de la devise sinon ("1 134,56 USD").
+     * Espaces ordinaires plutot qu'insecables : le message reste lisible
+     * dans les journaux comme dans l'interface.
+     */
+    public static String enTexte(BigDecimal montant, String devise) {
+        String code = devise == null || devise.isBlank() || "EUR".equalsIgnoreCase(devise) ? "€" : devise.toUpperCase(Locale.ROOT);
+        return String.format(Locale.FRANCE, "%,.2f %s", montant, code).replace('\u202f', ' ').replace('\u00a0', ' ');
     }
 }

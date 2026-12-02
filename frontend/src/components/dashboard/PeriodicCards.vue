@@ -31,7 +31,10 @@
           </span>
         </div>
       </div>
-      <div v-else class="empty-state compact-empty-state">
+      <div v-else-if="status === 'failed'" class="empty-state compact-empty-state">
+        <p class="empty-state-text">Liste indisponible : le serveur n'a pas pu être joint.</p>
+      </div>
+      <div v-else-if="status === 'ok'" class="empty-state compact-empty-state">
         <p class="empty-state-text">
           {{ section.emptyLabel }}<span class="screen-only"> Cochez «&nbsp;Périodique&nbsp;» sur une transaction récurrente
           ({{ section.examples }}) dans <router-link to="/transactions">Transactions</router-link>, ou consultez
@@ -57,7 +60,9 @@ import SectionToggle from './SectionToggle.vue'
 
 const props = defineProps({
   /** { expenses: { items, total }, revenues: { items, total } }, montants en valeur absolue. */
-  periodic: { type: Object, required: true }
+  periodic: { type: Object, required: true },
+  /** 'loading', 'ok' ou 'failed' : « Aucune dépense périodique » seulement une fois la liste réellement lue. */
+  status: { type: String, default: 'ok' }
 })
 
 const { scheduleHover, onCellLeave, openPayeeTransactions } = useCellDetail()

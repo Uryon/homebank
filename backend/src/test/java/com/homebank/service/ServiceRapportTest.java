@@ -665,7 +665,7 @@ class ServiceRapportTest {
     void balanceForecast_produit24PointsSurUneAnneeAvantEtApres() {
         Compte account = compte(1L, "1000.00");
         when(accountRepository.findAll()).thenReturn(List.of(account));
-        when(transactionRepository.sumAmountByAccountIdAsOf(eq(1L), any())).thenReturn(BigDecimal.ZERO);
+        when(transactionRepository.sumAmountAsOf(any())).thenReturn(BigDecimal.ZERO);
         when(transactionRepository.findByDateBetween(any(), any())).thenReturn(List.of());
 
         PrevisionSoldeDTO result = service.balanceForecast(null, null);
@@ -677,7 +677,7 @@ class ServiceRapportTest {
     void balanceForecast_exposeLaTendanceMensuelleMoyenneBaseeSurLeNet() {
         Compte account = compte(1L, "1000.00");
         when(accountRepository.findAll()).thenReturn(List.of(account));
-        when(transactionRepository.sumAmountByAccountIdAsOf(eq(1L), any())).thenReturn(BigDecimal.ZERO);
+        when(transactionRepository.sumAmountAsOf(any())).thenReturn(BigDecimal.ZERO);
         // Aucune transaction sur les 12 mois de reference -> net moyen nul,
         // quel que soit le solde reel des comptes (voir aussi le test dedie
         // au calcul base sur le "net" ci-dessous).
@@ -692,7 +692,7 @@ class ServiceRapportTest {
     void balanceForecast_ignoreLesVirementsEtLesTransactionsExceptionnellesDansLaTendance() {
         Compte account = compte(1L, "1000.00");
         when(accountRepository.findAll()).thenReturn(List.of(account));
-        when(transactionRepository.sumAmountByAccountIdAsOf(eq(1L), any())).thenReturn(BigDecimal.ZERO);
+        when(transactionRepository.sumAmountAsOf(any())).thenReturn(BigDecimal.ZERO);
 
         LocalDate lastMonthStart = LocalDate.now().withDayOfMonth(1).minusMonths(1);
         Transaction normale = transaction(1L, account, lastMonthStart.plusDays(1), "100.00", null);
@@ -720,7 +720,7 @@ class ServiceRapportTest {
         Compte account = compte(1L, "1000.00");
         LocalDate windowStart = LocalDate.now().withDayOfMonth(1).minusMonths(12);
         when(accountRepository.findAll()).thenReturn(List.of(account));
-        when(transactionRepository.sumAmountByAccountIdAsOf(1L, windowStart.minusDays(1))).thenReturn(new BigDecimal("200.00"));
+        when(transactionRepository.sumAmountAsOf(windowStart.minusDays(1))).thenReturn(new BigDecimal("200.00"));
         when(transactionRepository.findByDateBetween(any(), any())).thenReturn(List.of());
         when(transactionRepository.sumAmountGroupedByDate(any(), any())).thenReturn(List.of(
                 new Object[]{windowStart.plusMonths(1).plusDays(3), new BigDecimal("50.00")},
@@ -753,6 +753,21 @@ class ServiceRapportTest {
 
         verify(accountRepository, never()).findAll();
         verify(transactionRepository, never()).sumAmountGroupedByDate(any(), any());
+        verify(transactionRepository, never()).sumAmountAsOf(any());
+    }
+
+    /** Tous comptes : soldes initiaux cumulés + UNE somme globale des mouvements, jamais une requête par compte. */
+    @Test
+    void balanceForecast_tousComptes_uneSeuleRequeteDeSoldeQuelQueSoitLeNombreDeComptes() {
+        LocalDate windowStart = LocalDate.now().withDayOfMonth(1).minusMonths(12);
+        when(accountRepository.findAll()).thenReturn(List.of(compte(1L, "1000.00"), compte(2L, "250.00")));
+        when(transactionRepository.sumAmountAsOf(windowStart.minusDays(1))).thenReturn(new BigDecimal("-50.00"));
+        when(transactionRepository.findByDateBetween(any(), any())).thenReturn(List.of());
+
+        PrevisionSoldeDTO result = service.balanceForecast(null, null);
+
+        assertThat(result.points().getFirst().balance()).isEqualByComparingTo("1200.00");
+        verify(transactionRepository, never()).sumAmountByAccountIdAsOf(any(), any());
     }
 
     /** Compte supprimé entre-temps : message explicite, pas le "No value present" par défaut d'Optional. */
@@ -891,9 +906,9 @@ class ServiceRapportTest {
         assertThat(expectedAverage).isEqualByComparingTo("200.00");
 
         LigneAnalyseDTO ligneSalaire = ligneNommee(result.income(), "Salaire");
-        assertThat(ligneSalaire.values().values()).allSatisfy(v -> assertThat(v).isEqualByComparingTo(expectedAverage));
+        assertThat(ligneSalaire.values().values()).isNotEmpty().allSatisfy(v -> assertThat(v).isEqualByComparingTo(expectedAverage));
 
-        assertThat(result.incomeTotal().values().values()).allSatisfy(v -> assertThat(v).isEqualByComparingTo(expectedAverage));
+        assertThat(result.incomeTotal().values().values()).isNotEmpty().allSatisfy(v -> assertThat(v).isEqualByComparingTo(expectedAverage));
     }
 
     // --- monthlyCategoryAnalysis : comparaison avec l'annee precedente ---
@@ -947,7 +962,7 @@ class ServiceRapportTest {
 
         LigneAnalyseDTO ligne = ligneNommee(result.expenses(), "Salle de sport");
         assertThat(ligne.total()).isEqualByComparingTo("0");
-        assertThat(ligne.values().values()).allSatisfy(v -> assertThat(v).isEqualByComparingTo("0"));
+        assertThat(ligne.values().values()).isNotEmpty().allSatisfy(v -> assertThat(v).isEqualByComparingTo("0"));
         assertThat(ligne.previousTotal()).isEqualByComparingTo("35.00");
         assertThat(result.expenseTotal().previousTotal()).isEqualByComparingTo("35.00");
     }

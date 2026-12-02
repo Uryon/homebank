@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { normalizeSearch, parseAmountQuery, matchesAmountQuery, parseSearchTerms, matchesSearchTerm } from './search'
+import { normalizeSearch, parseAmountQuery, matchesAmountQuery, parseSearchTerms, matchesSearchTerm, withAmountCents } from './search'
 
 describe('normalizeSearch', () => {
   it('met en minuscules et retire les accents pour que les deux graphies se retrouvent', () => {
@@ -177,5 +177,33 @@ describe('matchesAmountQuery', () => {
 
   it('ignore une transaction sans montant lisible', () => {
     expect(matchesAmountQuery(tx(undefined), { operator: '=', value: '0' })).toBe(false)
+  })
+})
+
+describe('withAmountCents', () => {
+  it('lit le critère comme un montant saisi, en centimes', () => {
+    expect(withAmountCents({ term: '1 234,50', exact: false })).toEqual({ term: '1 234,50', exact: false, cents: 123450 })
+    expect(withAmountCents({ term: '1 234,50 €', exact: true }).cents).toBe(123450)
+    expect(withAmountCents({ term: '-12,5', exact: false }).cents).toBe(-1250)
+  })
+
+  it('renvoie null pour un critère qui n’est pas un montant', () => {
+    expect(withAmountCents({ term: 'carrefour', exact: false }).cents).toBeNull()
+    expect(withAmountCents({ term: 'eur', exact: false }).cents).toBeNull()
+  })
+
+  it('un montant formaté avec une espace fine retrouve la transaction', () => {
+    const idx = {
+      payeeNormalized: 'loyer',
+      categoryNormalized: '',
+      categoryNameNormalized: '',
+      rawAmount: '-1234.5',
+      absAmount: '1234.5',
+      amountFormattedNormalized: '-1 234.50 €',
+      amountCents: -123450
+    }
+    expect(matchesSearchTerm(idx, withAmountCents({ term: '1 234,50', exact: false }))).toBe(true)
+    expect(matchesSearchTerm(idx, withAmountCents({ term: '1234,50', exact: true }))).toBe(true)
+    expect(matchesSearchTerm(idx, withAmountCents({ term: '1234,51', exact: true }))).toBe(false)
   })
 })

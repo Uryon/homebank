@@ -16,7 +16,7 @@
  * que de refaire un `.filter(c => c.parentId === root.id)` pour chaque
  * racine (scan lineaire repete inutile si le nombre de categories croit).
  *
- * `hidden` reprend le flag Category#hidden (categorie masquee car plus
+ * `hidden` reprend le flag Categorie#hidden (categorie masquee car plus
  * utilisee) : conserve sur chaque entree pour que CategoryAutocomplete
  * puisse toujours resoudre le libelle d'une categorie deja affectee (meme
  * masquee), tout en l'excluant des suggestions proposees pour un nouveau

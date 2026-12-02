@@ -1,11 +1,13 @@
 package com.homebank.service;
 
 import com.homebank.dto.GroupeDoublonDTO;
+import com.homebank.dto.TransactionDTO;
 import com.homebank.mapper.MappeurTransaction;
 import com.homebank.model.Compte;
 import com.homebank.model.Tiers;
 import com.homebank.model.Transaction;
 import com.homebank.repository.DepotTransaction;
+import com.homebank.utils.ModePaiement;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -52,6 +54,47 @@ class ServiceDoublonTest {
         when(transactionRepository.findAllByOrderByDateDescIdDesc()).thenReturn(List.of(a1, a2));
 
         assertThat(service.findDuplicateGroups()).isEmpty();
+    }
+
+    /** Paire de virement de 50.00 du compte `from` vers `to`, ids `debitId` et debitId + 1. */
+    private static Transaction[] virement(Compte from, Compte to, LocalDate date, long debitId) {
+        Transaction debit = transaction(from, null, date, "-50.00");
+        debit.setId(debitId);
+        debit.setPaymentMode(ModePaiement.TRANSFER);
+        Transaction credit = transaction(to, null, date, "50.00");
+        credit.setId(debitId + 1);
+        credit.setPaymentMode(ModePaiement.TRANSFER);
+        debit.setTransferTransaction(credit);
+        credit.setTransferTransaction(debit);
+        return new Transaction[]{debit, credit};
+    }
+
+    @Test
+    void deuxVirementsIdentiquesLeMemeJourNeSontPasDesDoublons() {
+        Compte courant = compte(1L);
+        Compte livret = compte(2L);
+        LocalDate date = LocalDate.of(2026, 1, 5);
+        Transaction[] premier = virement(courant, livret, date, 1L);
+        Transaction[] second = virement(courant, livret, date, 3L);
+        List<Transaction> tous = List.of(premier[0], premier[1], second[0], second[1]);
+        when(transactionRepository.findAllByOrderByDateDescIdDesc()).thenReturn(tous);
+        when(transactionRepository.findDuplicateCandidates()).thenReturn(tous);
+
+        assertThat(service.findDuplicateGroups()).isEmpty();
+        assertThat(service.countDuplicateGroups()).isZero();
+    }
+
+    @Test
+    void unVirementSaisiEtLaMemeOperationImporteeRestentUnDoublonProbable() {
+        Compte courant = compte(1L);
+        LocalDate date = LocalDate.of(2026, 1, 5);
+        Transaction[] saisi = virement(courant, compte(2L), date, 1L);
+        Transaction importee = transaction(courant, payee(9L, "VIR LIVRET A"), date, "-50.00");
+        importee.setId(5L);
+        when(transactionRepository.findAllByOrderByDateDescIdDesc()).thenReturn(List.of(saisi[0], saisi[1], importee));
+
+        assertThat(service.findDuplicateGroups()).singleElement()
+                .satisfies(group -> assertThat(group.isCertain()).isFalse());
     }
 
     // --- countDuplicateGroups ---
@@ -229,6 +272,60 @@ class ServiceDoublonTest {
         assertThat(groups).hasSize(1);
         assertThat(groups.getFirst().isReimbursement()).isTrue();
         assertThat(groups.getFirst().isCertain()).isFalse();
+    }
+
+    @Test
+    void findDuplicateGroups_remboursementAppariAvecLaDepenseLaPlusProcheAvantLui() {
+        // Abonnement preleve en septembre, octobre et novembre, rembourse le 6 septembre :
+        // la paire est celle de septembre, pas la depense la plus recente (novembre).
+        Compte account = compte(1L);
+        Tiers streaming = payee(1L, "Streaming");
+        Transaction sept = transaction(account, streaming, LocalDate.of(2026, 9, 3), "-9.99");
+        sept.setId(1L);
+        Transaction oct = transaction(account, streaming, LocalDate.of(2026, 10, 3), "-9.99");
+        oct.setId(2L);
+        Transaction nov = transaction(account, streaming, LocalDate.of(2026, 11, 3), "-9.99");
+        nov.setId(3L);
+        Transaction remboursement = transaction(account, streaming, LocalDate.of(2026, 9, 6), "9.99");
+        remboursement.setId(4L);
+        when(transactionRepository.findAllByOrderByDateDescIdDesc()).thenReturn(List.of(nov, oct, remboursement, sept));
+
+        List<GroupeDoublonDTO> groups = service.findDuplicateGroups();
+
+        assertThat(groups).singleElement().satisfies(g -> {
+            assertThat(g.isReimbursement()).isTrue();
+            assertThat(g.getTransactions()).extracting(TransactionDTO::getId).containsExactlyInAnyOrder(1L, 4L);
+        });
+    }
+
+    @Test
+    void expenseReimbursementPairs_chaqueRemboursementPrendSaPropreDepenseAnterieure() {
+        Compte account = compte(1L);
+        Tiers essence = payee(1L, "Station");
+        Transaction plein1 = transaction(account, essence, LocalDate.of(2026, 1, 5), "-50.00");
+        plein1.setId(1L);
+        Transaction plein2 = transaction(account, essence, LocalDate.of(2026, 2, 5), "-50.00");
+        plein2.setId(2L);
+        Transaction rembourse1 = transaction(account, essence, LocalDate.of(2026, 1, 10), "50.00");
+        rembourse1.setId(3L);
+        Transaction rembourse2 = transaction(account, essence, LocalDate.of(2026, 2, 5), "50.00");
+        rembourse2.setId(4L);
+
+        List<List<Transaction>> pairs = ServiceDoublon.expenseReimbursementPairs(List.of(plein2, rembourse2, plein1, rembourse1));
+
+        assertThat(pairs).containsExactly(List.of(plein1, rembourse1), List.of(plein2, rembourse2));
+    }
+
+    @Test
+    void expenseReimbursementPairs_remboursementSansDepenseAnterieure_nEstPasPropose() {
+        Compte account = compte(1L);
+        Tiers vinted = payee(1L, "Vinted");
+        Transaction vente = transaction(account, vinted, LocalDate.of(2026, 3, 1), "20.00");
+        vente.setId(1L);
+        Transaction achat = transaction(account, vinted, LocalDate.of(2026, 4, 1), "-20.00");
+        achat.setId(2L);
+
+        assertThat(ServiceDoublon.expenseReimbursementPairs(List.of(vente, achat))).isEmpty();
     }
 
     @Test

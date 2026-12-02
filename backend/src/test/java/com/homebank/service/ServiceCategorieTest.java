@@ -1,11 +1,13 @@
 package com.homebank.service;
 
 import com.homebank.dto.CategorieDTO;
+import com.homebank.mapper.MappeurCategorie;
 import com.homebank.model.Categorie;
 import com.homebank.model.Categorie.TypeCategorie;
 import com.homebank.repository.DepotCategorie;
 import com.homebank.repository.DepotTiers;
 import com.homebank.repository.DepotTransaction;
+import com.homebank.utils.LongueurTexte;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -43,7 +45,7 @@ class ServiceCategorieTest {
 
     @BeforeEach
     void setUp() {
-        service = new ServiceCategorie(categoryRepository, transactionRepository, payeeRepository);
+        service = new ServiceCategorie(categoryRepository, transactionRepository, payeeRepository, new MappeurCategorie());
         // save() renvoie l'entite telle que passee, comme le ferait Hibernate pour une entite deja porteuse de son etat.
         // lenient() : ce stub n'est pas utilise par les tests qui ne sauvegardent rien (ex : chemins en erreur).
         lenient().when(categoryRepository.save(any(Categorie.class))).thenAnswer(inv -> inv.getArgument(0));
@@ -68,9 +70,9 @@ class ServiceCategorieTest {
         when(categoryRepository.findById(1L)).thenReturn(Optional.of(parent));
         CategorieDTO payload = CategorieDTO.builder().name("Restaurant").parentId(1L).type(TypeCategorie.INCOME).build();
 
-        Categorie result = service.create(payload);
+        CategorieDTO result = service.create(payload);
 
-        assertThat(result.getParent()).isEqualTo(parent);
+        assertThat(result.getParentId()).isEqualTo(parent.getId());
         assertThat(result.getType()).isEqualTo(TypeCategorie.EXPENSE);
     }
 
@@ -78,9 +80,9 @@ class ServiceCategorieTest {
     void create_sansParent_utiliseLeTypeDuPayload() {
         CategorieDTO payload = CategorieDTO.builder().name("Salaire").type(TypeCategorie.INCOME).build();
 
-        Categorie result = service.create(payload);
+        CategorieDTO result = service.create(payload);
 
-        assertThat(result.getParent()).isNull();
+        assertThat(result.getParentId()).isNull();
         assertThat(result.getType()).isEqualTo(TypeCategorie.INCOME);
     }
 
@@ -118,9 +120,9 @@ class ServiceCategorieTest {
         when(categoryRepository.findByParent(existing)).thenReturn(List.of());
         CategorieDTO payload = CategorieDTO.builder().name("Restaurant").parentId(2L).type(TypeCategorie.INCOME).build();
 
-        Categorie result = service.update(1L, payload);
+        CategorieDTO result = service.update(1L, payload);
 
-        assertThat(result.getParent()).isEqualTo(newParent);
+        assertThat(result.getParentId()).isEqualTo(newParent.getId());
         assertThat(result.getType()).isEqualTo(TypeCategorie.BOTH);
     }
 
@@ -210,7 +212,7 @@ class ServiceCategorieTest {
         when(categoryRepository.findById(3L)).thenReturn(Optional.of(ancienne));
         when(categoryRepository.findById(2L)).thenReturn(Optional.of(sous));
 
-        Categorie result = service.update(3L, CategorieDTO.builder().name("Padel").parentId(2L).build());
+        CategorieDTO result = service.update(3L, CategorieDTO.builder().name("Padel").parentId(2L).build());
 
         assertThat(result.getName()).isEqualTo("Padel");
     }
@@ -225,7 +227,8 @@ class ServiceCategorieTest {
         when(categoryRepository.findById(3L)).thenReturn(Optional.of(source));
         when(categoryRepository.findByParent(source)).thenReturn(List.of(enfant));
 
-        assertThatThrownBy(() -> service.merge(List.of(3L), 2L)).isInstanceOf(IllegalArgumentException.class);
+        List<Long> sousCategorie = List.of(3L);
+        assertThatThrownBy(() -> service.merge(sousCategorie, 2L)).isInstanceOf(IllegalArgumentException.class);
 
         verifyNoInteractions(transactionRepository, payeeRepository);
         assertThat(enfant.getParent()).isEqualTo(source);
@@ -279,7 +282,8 @@ class ServiceCategorieTest {
 
     @Test
     void merge_refuseUneDemandeSansCibleOuSansSources() {
-        assertThatThrownBy(() -> service.merge(List.of(1L), null)).isInstanceOf(IllegalArgumentException.class);
+        List<Long> sources = List.of(1L);
+        assertThatThrownBy(() -> service.merge(sources, null)).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> service.merge(null, 1L)).isInstanceOf(IllegalArgumentException.class);
         verify(categoryRepository, never()).delete(any(Categorie.class));
     }
@@ -301,7 +305,7 @@ class ServiceCategorieTest {
         verify(categoryRepository, never()).save(any(Categorie.class));
 
         when(categoryRepository.save(any(Categorie.class))).thenAnswer(inv -> inv.getArgument(0));
-        Categorie sansIcone = service.create(CategorieDTO.builder().name("Divers").type(TypeCategorie.EXPENSE).icon("  ").build());
+        CategorieDTO sansIcone = service.create(CategorieDTO.builder().name("Divers").type(TypeCategorie.EXPENSE).icon("  ").build());
         assertThat(sansIcone.getIcon()).isNull();
     }
 
@@ -323,9 +327,9 @@ class ServiceCategorieTest {
         when(categoryRepository.findById(2L)).thenReturn(Optional.of(source));
         when(categoryRepository.findByParent(source)).thenReturn(List.of(child));
 
-        Categorie result = service.merge(List.of(2L), 1L);
+        CategorieDTO result = service.merge(List.of(2L), 1L);
 
-        assertThat(result).isEqualTo(target);
+        assertThat(result.getId()).isEqualTo(target.getId());
         verify(transactionRepository).reassignCategory(source, target);
         verify(payeeRepository).reassignCategory(source, target);
         assertThat(child.getParent()).isEqualTo(target);
@@ -361,7 +365,8 @@ class ServiceCategorieTest {
         when(categoryRepository.findById(1L)).thenReturn(Optional.of(source));
         when(categoryRepository.findById(2L)).thenReturn(Optional.of(target));
 
-        assertThatThrownBy(() -> service.merge(List.of(1L), 2L))
+        List<Long> racineAvecEnfants = List.of(1L);
+        assertThatThrownBy(() -> service.merge(racineAvecEnfants, 2L))
                 .isInstanceOf(IllegalArgumentException.class);
 
         verifyNoInteractions(transactionRepository, payeeRepository);
@@ -417,6 +422,33 @@ class ServiceCategorieTest {
         assertThat(result.getName()).isEqualTo("Loisirs");
         assertThat(result.getType()).isEqualTo(TypeCategorie.EXPENSE);
         verify(categoryRepository).save(result);
+    }
+
+    @Test
+    void findOrCreateByName_nomTropLong_estTronqueAvantLaRecherche() {
+        // Nom lu dans un releve : tronque comme le tiers et le memo, au lieu de
+        // faire echouer la ligne sur la taille de la colonne (255).
+        String tronque = "C".repeat(LongueurTexte.MAX);
+        when(categoryRepository.findByNameIgnoreCaseAndParentIsNull(tronque)).thenReturn(Optional.empty());
+
+        Categorie result = service.findOrCreateByName(tronque + "xxxxx");
+
+        assertThat(result.getName()).isEqualTo(tronque);
+        verify(categoryRepository).save(result);
+    }
+
+    @Test
+    void findOrCreateByName_sousCategorieTropLongue_estTronquee() {
+        Categorie parent = categorie(1L, "Maison", TypeCategorie.EXPENSE, null);
+        String tronque = "S".repeat(LongueurTexte.MAX);
+        when(categoryRepository.findByNameIgnoreCaseAndParentIsNull("Maison:" + tronque + "xx")).thenReturn(Optional.empty());
+        when(categoryRepository.findByNameIgnoreCaseAndParentIsNull("Maison")).thenReturn(Optional.of(parent));
+        when(categoryRepository.findByNameIgnoreCaseAndParent(tronque, parent)).thenReturn(Optional.empty());
+
+        Categorie result = service.findOrCreateByName("Maison:" + tronque + "xx");
+
+        assertThat(result.getName()).isEqualTo(tronque);
+        assertThat(result.getParent()).isSameAs(parent);
     }
 
     @Test

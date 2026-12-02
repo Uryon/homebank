@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { accountBalanceRows, accountDeletionBlocker, accountNameError, pendingIdsUpTo, runningBalanceById, accountPayloadFrom, accountCountLabel, accountOptionLabel, accountTypeLabel, activeAccounts, amountToneClass, computeAllocation, computeDebts, computeNetWorth, sortAccountsForDisplay } from './accounts'
+import { accountBalanceRows, accountDeletionBlocker, accountNameError, runningBalanceById, accountPayloadFrom, accountCountLabel, accountOptionLabel, accountTypeLabel, activeAccounts, amountToneClass, computeAllocation, computeDebts, computeNetWorth, sortAccountsForDisplay } from './accounts'
 import { formatAmount } from './format'
 
 const accounts = [
@@ -115,19 +115,6 @@ describe('accountNameError', () => {
   it('laisse un compte garder son nom ou changer sa casse', () => {
     expect(accountNameError('LIVRET A', comptes, comptes[0])).toBe('')
     expect(accountNameError('Courant', comptes, comptes[0])).toBe('Un compte « Courant » existe déjà.')
-  })
-})
-
-describe('pendingIdsUpTo', () => {
-  it('ne garde que les transactions en attente du compte jusqu’à la date incluse', () => {
-    const transactions = [
-      { id: 1, accountId: 1, validated: false, date: '2026-11-10' },
-      { id: 2, accountId: 1, validated: false, date: '2026-11-17' },
-      { id: 3, accountId: 1, validated: false, date: '2026-11-18' },
-      { id: 4, accountId: 1, validated: true, date: '2026-11-01' },
-      { id: 5, accountId: 2, validated: false, date: '2026-11-01' }
-    ]
-    expect(pendingIdsUpTo(transactions, 1, '2026-11-17')).toEqual([1, 2])
   })
 })
 

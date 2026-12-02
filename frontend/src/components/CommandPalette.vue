@@ -1,11 +1,10 @@
 <template>
   <Transition name="palette">
-    <div v-if="open" class="palette-overlay" @mousedown.self="emit('close')">
-      <div class="palette" role="dialog" aria-modal="true" aria-label="Palette de commandes">
+    <dialog v-if="open" v-dialog="() => emit('close')" class="palette-overlay" aria-label="Palette de commandes" @mousedown.self="emit('close')">
+      <div class="palette">
         <div class="palette-search">
           <Icon name="search" />
           <input
-            ref="inputRef"
             v-model="query"
             type="text"
             role="combobox"
@@ -52,7 +51,7 @@
           <span><kbd>/</kbd> rechercher dans la page</span>
         </div>
       </div>
-    </div>
+    </dialog>
   </Transition>
 </template>
 
@@ -63,17 +62,16 @@ import Icon from './Icon.vue'
 import { dataStore } from '../services/dataStore'
 import { themePreference } from '../services/theme'
 import { ACTION_COMMANDS, PAGE_COMMANDS, buildResults, highlightSegments, indexAccounts, indexCategories, indexCommands, indexPayees } from '../services/commandPalette'
+import { noPayload } from '../services/emitValidators'
 
 const props = defineProps({
   open: { type: Boolean, required: true }
 })
-const emit = defineEmits(['close', 'show-shortcuts'])
+const emit = defineEmits({ close: noPayload, 'show-shortcuts': noPayload })
 
 const router = useRouter()
 const query = ref('')
 const activeIndex = ref(0)
-const inputRef = ref(null)
-let focusBeforeOpen = null
 
 // Index normalisés une seule fois (et non à chaque frappe), voir CLAUDE.md.
 const staticIndex = indexCommands([...PAGE_COMMANDS, ...ACTION_COMMANDS])
@@ -88,16 +86,11 @@ const activeOptionId = computed(() => (results.value.length ? `palette-option-${
 
 watch(query, () => { activeIndex.value = 0 })
 
-watch(() => props.open, async (isOpen) => {
-  if (isOpen) {
-    focusBeforeOpen = document.activeElement
-    query.value = ''
-    activeIndex.value = 0
-    await nextTick()
-    inputRef.value?.focus()
-  } else if (focusBeforeOpen instanceof HTMLElement) {
-    focusBeforeOpen.focus()
-  }
+// Focus dans le champ à l'ouverture et retour du focus : directive v-dialog.
+watch(() => props.open, isOpen => {
+  if (!isOpen) return
+  query.value = ''
+  activeIndex.value = 0
 })
 
 function moveActive(delta) {

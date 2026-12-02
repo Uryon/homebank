@@ -1,6 +1,6 @@
 <template>
-  <div class="modal-overlay" @click.self="$emit('close')">
-    <div v-dialog="() => $emit('close')" class="modal" role="dialog" aria-modal="true">
+  <dialog v-dialog="() => $emit('close')" class="modal-overlay" @click.self="$emit('close')">
+    <div class="modal">
       <h2>{{ isEdit ? 'Modifier le compte' : 'Nouveau compte' }}</h2>
       <div class="form-grid">
         <div class="form-field span-2">
@@ -44,10 +44,10 @@
       <div class="modal-actions">
         <button v-if="isEdit" class="btn danger modal-actions-start" @click="remove">Supprimer</button>
         <button class="btn secondary" @click="$emit('close')">Annuler</button>
-        <button class="btn" @click="save">Enregistrer</button>
+        <button class="btn" :disabled="saving" @click="save">{{ saving ? 'Enregistrement…' : 'Enregistrer' }}</button>
       </div>
     </div>
-  </div>
+  </dialog>
 </template>
 
 <script setup>
@@ -65,11 +65,18 @@ import { accountDeletionBlocker, accountNameError } from '../services/accounts'
 import AmountInput from './AmountInput.vue'
 import FieldError from './FieldError.vue'
 import { useFieldErrors } from '../services/fieldErrors'
+import { hasId, isId, noPayload } from '../services/emitValidators'
 
 const props = defineProps({
   account: { type: Object, default: null }
 })
-const emit = defineEmits(['close', 'saved', 'deleted'])
+const emit = defineEmits({
+  close: noPayload,
+  /** Compte créé ou modifié, tel que renvoyé par l'API. */
+  saved: hasId,
+  /** Id du compte supprimé. */
+  deleted: isId
+})
 
 const isEdit = computed(() => !!props.account)
 
@@ -86,8 +93,13 @@ watch(() => props.account, (account) => {
   clear()
 })
 
+/** Enregistrement en cours : un double clic n'envoie qu'une création ou modification. */
+const saving = ref(false)
+
 async function save() {
+  if (saving.value) return
   if (!check({ name: accountNameError(form.value.name, dataStore.state.accounts, props.account) })) return
+  saving.value = true
   try {
     const saved = isEdit.value
       ? await AccountsAPI.update(props.account.id, form.value)
@@ -96,6 +108,8 @@ async function save() {
     emit('saved', saved)
   } catch (e) {
     alertApiError("Erreur lors de l'enregistrement du compte", e)
+  } finally {
+    saving.value = false
   }
 }
 

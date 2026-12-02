@@ -30,23 +30,23 @@
             <td v-for="month in analysis.summary" :key="'summary-' + row.key + '-' + month.key" class="num"
                 :class="[summaryAmountClass(row, month[row.key], true), anomalyFor(row.key, month.key), { 'forecast-cell': month.forecast }]"
                 v-bind="monthCell(month, row.flow, NO_FILTER, row.label)">
-              <component :is="row.balance ? 'strong' : 'span'">{{ formatAmount(month[row.key]) }}</component>
+              <component :is="row.textTag">{{ formatAmount(month[row.key]) }}</component>
             </td>
             <td class="num summary-col col-average" :class="summaryAmountClass(row, row.average)" v-bind="periodCell(row.flow, NO_FILTER, row.label)">
-              <component :is="row.balance ? 'strong' : 'span'">{{ formatAmount(row.average) }}</component>
+              <component :is="row.textTag">{{ formatAmount(row.average) }}</component>
             </td>
             <td class="num summary-col col-total" :class="summaryAmountClass(row, row.total)" v-bind="periodCell(row.flow, NO_FILTER, row.label)">
-              <component :is="row.balance ? 'strong' : 'span'">{{ formatAmount(row.total) }}</component>
+              <component :is="row.textTag">{{ formatAmount(row.total) }}</component>
             </td>
             <td class="num summary-col col-previous" v-bind="previousCell(row.previous, row.flow, NO_FILTER, row.label)">
-              <component :is="row.balance ? 'strong' : 'span'">{{ previousAmountText(row.previous) }}</component>
+              <component :is="row.textTag">{{ previousAmountText(row.previous) }}</component>
             </td>
-            <td class="num summary-col col-change" :class="changeFor(row.changeKey).tone" :title="changeFor(row.changeKey).title"><component :is="row.balance ? 'strong' : 'span'">{{ changeFor(row.changeKey).text }}</component></td>
+            <td class="num summary-col col-change" :class="changeFor(row.changeKey).tone" :title="changeFor(row.changeKey).title"><component :is="row.textTag">{{ changeFor(row.changeKey).text }}</component></td>
           </tr>
         </tbody>
       </table>
     </div>
-    <div v-else class="empty-state">Chargement de l'analyse mensuelle…</div>
+    <div v-else class="empty-state">{{ placeholderText }}</div>
     </div>
   </div>
 
@@ -72,64 +72,42 @@
           </tr>
         </thead>
 
-        <tbody v-for="(group, i) in section.groups" :key="section.flow + '-' + group.key" :class="{ 'category-group-alt': i % 2 === 1 }">
-          <tr class="category-row">
-            <td class="category-sticky category-name">
+        <tbody v-for="({ group, lines }, i) in section.groups" :key="section.flow + '-' + group.key" :class="{ 'category-group-alt': i % 2 === 1 }">
+          <!-- Ligne de la catégorie, puis de ses sous-catégories si elle est dépliée (voir groupLines) -->
+          <tr v-for="line in lines" :key="line.key" :class="line.isChild ? 'subcategory-row' : 'category-row'">
+            <td v-if="line.isChild" class="category-sticky category-name subcategory-name">
+              └ {{ iconPrefix(line.row.categoryId) }}{{ line.row.name }}
+            </td>
+            <td v-else class="category-sticky category-name">
               <button v-if="group.children.length" class="collapse-button"
                       @click="toggleGroup(section.flow, group.key)"
-                      :aria-expanded="!isGroupCollapsed(section.flow, group.key)"
-                      :aria-label="(isGroupCollapsed(section.flow, group.key) ? 'Développer ' : 'Replier ') + group.name"
-                      :title="isGroupCollapsed(section.flow, group.key) ? 'Développer' : 'Replier'">
-                <Icon :name="isGroupCollapsed(section.flow, group.key) ? 'chevron-right' : 'chevron-down'" size="sm" />
+                      :aria-expanded="!line.collapsed"
+                      :aria-label="(line.collapsed ? 'Développer ' : 'Replier ') + group.name"
+                      :title="line.collapsed ? 'Développer' : 'Replier'">
+                <Icon :name="line.collapsed ? 'chevron-right' : 'chevron-down'" size="sm" />
               </button>
               <span v-else class="collapse-placeholder"></span>
               <span class="legend-dot category-color" :style="groupColorStyle(group)" aria-hidden="true"></span>
               <strong>{{ iconPrefix(group.categoryId) }}{{ group.name }}</strong>
             </td>
             <td v-for="month in analysis.months" :key="month.key" class="num"
-                :class="[{ 'zero-value': !Number(group.values[month.key]) }, anomalyFor(group, month.key), { 'forecast-cell': month.forecast }]"
-                v-bind="monthCell(month, section.flow, groupCategoryFilter(group), group.name)">
-              {{ formatAmount(group.values[month.key]) }}
+                :class="[{ 'zero-value': !Number(line.row.values[month.key]) }, anomalyFor(line.row, month.key), { 'forecast-cell': month.forecast }]"
+                v-bind="monthCell(month, section.flow, line.filter, line.row.name)">
+              {{ formatAmount(line.row.values[month.key]) }}
             </td>
-            <td class="num summary-col col-average" :class="{ 'zero-value': !Number(group.average) }"
-                v-bind="periodCell(section.flow, groupCategoryFilter(group), group.name)">
-              {{ formatAmount(group.average) }}
+            <td class="num summary-col col-average" :class="{ 'zero-value': !Number(line.row.average) }"
+                v-bind="periodCell(section.flow, line.filter, line.row.name)">
+              {{ formatAmount(line.row.average) }}
             </td>
-            <td class="num summary-col col-total" :class="{ 'zero-value': !Number(group.total) }"
-                v-bind="periodCell(section.flow, groupCategoryFilter(group), group.name)">
-              {{ formatAmount(group.total) }}
+            <td class="num summary-col col-total" :class="{ 'zero-value': !Number(line.row.total) }"
+                v-bind="periodCell(section.flow, line.filter, line.row.name)">
+              {{ formatAmount(line.row.total) }}
             </td>
-            <td class="num summary-col col-previous" v-bind="previousCell(group.previousTotal, section.flow, groupCategoryFilter(group), group.name)">
-              {{ previousAmountText(group.previousTotal) }}
+            <td class="num summary-col col-previous" v-bind="previousCell(line.row.previousTotal, section.flow, line.filter, line.row.name)">
+              {{ previousAmountText(line.row.previousTotal) }}
             </td>
-            <td class="num summary-col col-change" :class="changeFor(group).tone" :title="changeFor(group).title">{{ changeFor(group).text }}</td>
+            <td class="num summary-col col-change" :class="changeFor(line.row).tone" :title="changeFor(line.row).title">{{ changeFor(line.row).text }}</td>
           </tr>
-
-          <template v-if="!isGroupCollapsed(section.flow, group.key)">
-            <tr v-for="child in group.children" :key="section.flow + '-child-' + child.key"
-                class="subcategory-row">
-              <td class="category-sticky category-name subcategory-name">
-                └ {{ iconPrefix(child.categoryId) }}{{ child.name }}
-              </td>
-              <td v-for="month in analysis.months" :key="month.key" class="num"
-                  :class="[{ 'zero-value': !Number(child.values[month.key]) }, anomalyFor(child, month.key), { 'forecast-cell': month.forecast }]"
-                  v-bind="monthCell(month, section.flow, childCategoryFilter(child), child.name)">
-                {{ formatAmount(child.values[month.key]) }}
-              </td>
-              <td class="num summary-col col-average" :class="{ 'zero-value': !Number(child.average) }"
-                  v-bind="periodCell(section.flow, childCategoryFilter(child), child.name)">
-                {{ formatAmount(child.average) }}
-              </td>
-              <td class="num summary-col col-total" :class="{ 'zero-value': !Number(child.total) }"
-                  v-bind="periodCell(section.flow, childCategoryFilter(child), child.name)">
-                {{ formatAmount(child.total) }}
-              </td>
-              <td class="num summary-col col-previous" v-bind="previousCell(child.previousTotal, section.flow, childCategoryFilter(child), child.name)">
-                {{ previousAmountText(child.previousTotal) }}
-              </td>
-              <td class="num summary-col col-change" :class="changeFor(child).tone" :title="changeFor(child).title">{{ changeFor(child).text }}</td>
-            </tr>
-          </template>
         </tbody>
 
         <tbody>
@@ -154,7 +132,7 @@
         </tbody>
       </table>
     </div>
-    <div v-else class="empty-state">Chargement de l'analyse mensuelle…</div>
+    <div v-else class="empty-state">{{ placeholderText }}</div>
     </div>
   </div>
 
@@ -173,7 +151,7 @@
  * liste filtrée au clic (voir services/cellDetail.js).
  */
 import { computed, ref } from 'vue'
-import { formatAmount } from '../../services/format'
+import { formatAmount, formatDate } from '../../services/format'
 import { useCellDetail } from '../../services/cellDetail'
 import { useCategoryIconPrefix } from '../../services/categoryIcons'
 import { categoryColorStyle, useCategoryColors, UNCATEGORIZED_COLOR } from '../../services/categoryColors'
@@ -194,8 +172,15 @@ const props = defineProps({
   /** Rapport d'analyse mensuelle, null pendant le premier chargement. */
   analysis: { type: Object, default: null },
   /** Fenêtre de 12 mois en clair, pour les titres (« 12 derniers mois », « déc. 2025 – nov. 2026 »). */
-  periodLabel: { type: String, required: true }
+  periodLabel: { type: String, required: true },
+  /** Rapports en échec : « indisponible » plutôt que « Chargement… » sans fin. */
+  unavailable: { type: Boolean, default: false }
 })
+
+/** Texte affiché tant que l'analyse manque : en cours de chargement, ou indisponible. */
+const placeholderText = computed(() => (props.unavailable
+  ? "Analyse mensuelle indisponible : les rapports n'ont pas pu être chargés."
+  : "Chargement de l'analyse mensuelle…"))
 
 const {
   scheduleHover, scheduleMonthHover, onCellLeave,
@@ -224,8 +209,8 @@ const expenseSection = useCollapsibleSection('depenses-par-categorie')
 const incomeSection = useCollapsibleSection('revenus-par-categorie')
 
 const categorySections = computed(() => [
-  { flow: 'expense', sectionId: 'depenses-par-categorie', collapsed: expenseSection.collapsed.value, title: 'Dépenses par catégorie', groups: expenseGroups.value, total: props.analysis?.expenseTotal, totalLabel: 'Total dépenses' },
-  { flow: 'income', sectionId: 'revenus-par-categorie', collapsed: incomeSection.collapsed.value, title: 'Revenus par catégorie', groups: incomeGroups.value, total: props.analysis?.incomeTotal, totalLabel: 'Total revenus' }
+  { flow: 'expense', sectionId: 'depenses-par-categorie', collapsed: expenseSection.collapsed.value, title: 'Dépenses par catégorie', groups: groupsWithLines('expense', expenseGroups.value), total: props.analysis?.expenseTotal, totalLabel: 'Total dépenses' },
+  { flow: 'income', sectionId: 'revenus-par-categorie', collapsed: incomeSection.collapsed.value, title: 'Revenus par catégorie', groups: groupsWithLines('income', incomeGroups.value), total: props.analysis?.incomeTotal, totalLabel: 'Total revenus' }
 ])
 
 /** Au moins un mois prévisionnel dans la fenêtre (navigation vers le futur comprise). */
@@ -245,16 +230,17 @@ const previousNetTotal = computed(() =>
 
 /**
  * Lignes du « Résumé mensuel ». key : champ du mois et clé d'anomalie ;
- * changeKey : clé de yearOverYearChanges ; balance : ligne de solde (en gras, teintée selon le signe).
+ * changeKey : clé de yearOverYearChanges ; balance : ligne de solde (en gras, teintée selon le signe) ;
+ * textTag : balise des montants de la ligne (strong pour le solde).
  */
 const summaryRows = computed(() => {
   const analysis = props.analysis
   if (!analysis) return []
   const { incomeTotal, expenseTotal } = analysis
   return [
-    { key: 'income', label: 'Revenus', rowLabel: 'Revenus', flow: 'income', average: incomeTotal.average, total: incomeTotal.total, previous: incomeTotal.previousTotal, changeKey: incomeTotal, balance: false },
-    { key: 'expenses', label: 'Dépenses', rowLabel: 'Dépenses', flow: 'expense', average: expenseTotal.average, total: expenseTotal.total, previous: expenseTotal.previousTotal, changeKey: expenseTotal, balance: false },
-    { key: 'net', label: 'Solde', rowLabel: 'Solde du mois', flow: null, average: netAverage.value, total: netTotal.value, previous: previousNetTotal.value, changeKey: 'net', balance: true }
+    { key: 'income', label: 'Revenus', rowLabel: 'Revenus', flow: 'income', average: incomeTotal.average, total: incomeTotal.total, previous: incomeTotal.previousTotal, changeKey: incomeTotal, balance: false, textTag: 'span' },
+    { key: 'expenses', label: 'Dépenses', rowLabel: 'Dépenses', flow: 'expense', average: expenseTotal.average, total: expenseTotal.total, previous: expenseTotal.previousTotal, changeKey: expenseTotal, balance: false, textTag: 'span' },
+    { key: 'net', label: 'Solde', rowLabel: 'Solde du mois', flow: null, average: netAverage.value, total: netTotal.value, previous: previousNetTotal.value, changeKey: 'net', balance: true, textTag: 'strong' }
   ]
 })
 
@@ -279,8 +265,7 @@ const previousColumnTitle = computed(() => {
   if (!yearOverYear.value.available) return 'Pas encore d\'historique sur l\'année précédente : rien à comparer.'
   const title = `Mêmes 12 mois un an plus tôt (${previousPeriodLabel.value})`
   if (!yearOverYear.value.partial) return title
-  const start = new Date(`${props.analysis.historyStart}T00:00:00`).toLocaleDateString('fr-FR')
-  return `${title} — historique incomplet : vos données commencent le ${start}.`
+  return `${title} — historique incomplet : vos données commencent le ${formatDate(props.analysis.historyStart)}.`
 })
 
 /** Évolution de chaque ligne (clé : l'objet ligne, ou 'net'), calculée une fois par chargement. */
@@ -341,8 +326,25 @@ const collapsedGroups = ref({ income: {}, expense: {} })
 function toggleGroup(flow, key) {
   collapsedGroups.value[flow][key] = !collapsedGroups.value[flow][key]
 }
-function isGroupCollapsed(flow, key) {
-  return !!collapsedGroups.value[flow][key]
+
+/**
+ * Lignes affichées d'un groupe : la catégorie racine, puis ses sous-catégories
+ * si elle est dépliée, chacune avec son filtre de transactions (survol, clic).
+ * Préparées dans categorySections : un seul gabarit de ligne dans le template.
+ */
+function groupLines(flow, group) {
+  const collapsed = !!collapsedGroups.value[flow][group.key]
+  const lines = [{ key: 'group-' + group.key, row: group, isChild: false, collapsed, filter: groupCategoryFilter(group) }]
+  if (!collapsed) {
+    for (const child of group.children) {
+      lines.push({ key: 'child-' + child.key, row: child, isChild: true, collapsed: false, filter: childCategoryFilter(child) })
+    }
+  }
+  return lines
+}
+
+function groupsWithLines(flow, groups) {
+  return groups.map(group => ({ group, lines: groupLines(flow, group) }))
 }
 
 /** Filtre d'une ligne « catégorie racine » (ou « Sans catégorie »). */
@@ -414,6 +416,10 @@ function previousCell(previous, flow, filters, name) {
   border-spacing: 0;
   font-size: 12.5px;
   font-variant-numeric: tabular-nums;
+  /* Largeurs des colonnes de synthèse figées à droite (voir plus bas). */
+  --col-change-width: 70px;
+  --col-previous-width: 100px;
+  --summary-total-width: 100px;
 }
 
 .monthly-analysis-table th,
@@ -473,8 +479,10 @@ function previousCell(previous, flow, filters, name) {
 
 /* Montants à 0 : atténués par la couleur du texte (pas par opacity, qui
    rendait aussi le fond translucide sous les colonnes figées). */
+/* Zéros en retrait mais lisibles : --text-faint (≥ 4,5:1) plutôt que mélangé à 45 %
+   avec la transparence, qui les faisait tomber à 1,9:1. */
 .monthly-analysis-table .num.zero-value {
-  color: color-mix(in srgb, var(--text-faint) 45%, transparent);
+  color: var(--text-faint);
 }
 
 /* Mois pas encore terminé : prévisionnel en italique atténué, placé après
@@ -532,13 +540,9 @@ function previousCell(previous, flow, filters, name) {
 .yoy-partial { margin-left: 2px; color: var(--amber); }
 
 /* Colonnes de synthèse figées ensemble à droite pendant le défilement
-   horizontal (largeurs fixes = décalages des suivantes). Pas sur petit écran :
-   ~370 px figés ne laisseraient plus voir aucun mois. */
-.monthly-analysis-table {
-  --col-change-width: 70px;
-  --col-previous-width: 100px;
-  --summary-total-width: 100px;
-}
+   horizontal (largeurs fixes = décalages des suivantes, déclarées sur
+   .monthly-analysis-table plus haut). Pas sur petit écran : ~370 px figés ne
+   laisseraient plus voir aucun mois. */
 .monthly-analysis-table .col-change { width: var(--col-change-width); min-width: var(--col-change-width); }
 .monthly-analysis-table .col-previous { width: var(--col-previous-width); min-width: var(--col-previous-width); }
 .monthly-analysis-table .col-total { width: var(--summary-total-width); min-width: var(--summary-total-width); }

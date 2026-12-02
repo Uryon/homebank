@@ -1,6 +1,6 @@
 <template>
-  <div class="modal-overlay" @click.self="$emit('cancel')">
-    <div v-dialog="() => $emit('cancel')" class="modal cleanup-modal" role="dialog" aria-modal="true" aria-labelledby="payee-cleanup-title">
+  <dialog v-dialog="() => $emit('cancel')" class="modal-overlay" aria-labelledby="payee-cleanup-title" @click.self="$emit('cancel')">
+    <div class="modal cleanup-modal">
       <h2 id="payee-cleanup-title">Nettoyer les faux tiers</h2>
       <p class="cleanup-intro">
         Ces tiers copient un libellé automatique. Leurs virements et ajustements perdront ce tiers et
@@ -37,20 +37,25 @@
         </button>
       </div>
     </div>
-  </div>
+  </dialog>
 </template>
 
 <script setup>
 import { computed, ref } from 'vue'
 import { formatAmount, formatDate, pluralize } from '../services/format'
 import { cleanupOutcome, selectedTransactionCount } from '../services/payeeCleanup'
+import { isIdList, noPayload } from '../services/emitValidators'
 
 const props = defineProps({
   items: { type: Array, required: true },
   confirming: { type: Boolean, default: false }
 })
 
-defineEmits(['confirm', 'cancel'])
+defineEmits({
+  /** Ids des tiers cochés à nettoyer. */
+  confirm: isIdList,
+  cancel: noPayload
+})
 
 const selectedIds = ref(props.items.map(item => item.payeeId))
 

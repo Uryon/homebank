@@ -4,7 +4,6 @@ import com.homebank.dto.TiersDTO;
 import com.homebank.mapper.MappeurTiers;
 import com.homebank.model.Categorie;
 import com.homebank.model.Tiers;
-import com.homebank.model.Transaction;
 import com.homebank.repository.DepotTiers;
 import com.homebank.repository.DepotTransaction;
 import com.homebank.utils.LongueurTexte;
@@ -16,7 +15,9 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.util.Arrays;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.NoSuchElementException;
@@ -55,9 +56,35 @@ public class ServiceTiers {
                 .orElseThrow(() -> new NoSuchElementException("Tiers introuvable : " + id));
     }
 
+    /**
+     * Tiers d'origine d'une transaction a remettre en etat (annulation d'une
+     * modification, unitaire ou en masse, ou d'une division) : celui-ci s'il
+     * existe encore, sinon recree sous son nom EXACT (voir
+     * findOrCreateByExactName), car un tiers devenu orphelin est supprime apres
+     * la modification. Repasser son nom par les motifs pouvait designer un
+     * autre tiers (« Fleuriste Rose » revenait sous « Rose »).
+     */
+    Tiers findOrRecreate(Long id, String name) {
+        Optional<Tiers> existing = payeeRepository.findById(id);
+        if (existing.isPresent()) return existing.get();
+        if (hasNoText(name)) throw new NoSuchElementException("Tiers introuvable : " + id);
+        return findOrCreateByExactName(name, findAllForMatching());
+    }
+
     public TiersDTO create(TiersDTO payload) {
+        return create(payload, false);
+    }
+
+    /**
+     * `restauration` : recreation par une annulation (suppression, fusion),
+     * qui remet un tiers tel qu'il etait, homonyme compris (fusionner deux
+     * homonymes puis annuler doit les rendre tous les deux) ; une creation
+     * depuis la page Tiers refuse, elle, un homonyme (voir ensureNoHomonym).
+     */
+    public TiersDTO create(TiersDTO payload, boolean restauration) {
         Tiers p = new Tiers();
         applyPayload(p, payload);
+        if (!restauration) ensureNoHomonym(p, null);
         Tiers saved = payeeRepository.save(p);
         log.info("Tiers cree : {} ({})", saved.getName(), saved.getId());
         return payeeMapper.toDTO(saved);
@@ -70,7 +97,14 @@ public class ServiceTiers {
      */
     public TiersDTO update(Long id, TiersDTO payload) {
         Tiers existing = findEntityById(id);
+        String previousName = existing.getName();
+        BigDecimal previousAmount = existing.getAmount();
         applyPayload(existing, payload);
+        // Seul un nouveau nom ou montant est controle : un homonyme deja en
+        // base (cree avant cette regle) reste modifiable tant qu'il les garde.
+        boolean identityChanged = !existing.getName().equalsIgnoreCase(previousName)
+                || !sameAmount(existing.getAmount(), previousAmount);
+        if (identityChanged) ensureNoHomonym(existing, id);
         log.info("Tiers modifie : {} ({})", existing.getName(), id);
         return payeeMapper.toDTO(payeeRepository.save(existing));
     }
@@ -90,6 +124,23 @@ public class ServiceTiers {
         }
         payeeRepository.delete(payee);
         log.info("Tiers supprime : {} ({})", payee.getName(), id);
+    }
+
+    /**
+     * Refuse un second tiers de meme nom (casse ignoree) et de meme montant :
+     * indiscernables dans les listes et a la saisie, ils se partageaient les
+     * transactions et les rapports. Deux tiers de meme nom mais de montants
+     * differents restent permis (voir Tiers#amount). `selfId` (null en
+     * creation) exclut le tiers modifie lui-meme.
+     */
+    private void ensureNoHomonym(Tiers payee, Long selfId) {
+        boolean taken = payeeRepository.findByNameIgnoreCase(payee.getName()).stream()
+                .anyMatch(other -> !other.getId().equals(selfId) && sameAmount(other.getAmount(), payee.getAmount()));
+        if (taken) {
+            String forAmount = payee.getAmount() != null ? " pour ce montant" : "";
+            throw new IllegalArgumentException("Un tiers « " + payee.getName() + " » existe déjà" + forAmount
+                    + " : modifiez-le, ou fusionnez les deux tiers.");
+        }
     }
 
     private void applyPayload(Tiers p, TiersDTO payload) {
@@ -155,19 +206,48 @@ public class ServiceTiers {
      */
     Optional<Tiers> matchPayee(String text, BigDecimal amount, List<Tiers> candidates) {
         if (text == null || text.isBlank()) return Optional.empty();
-        Tiers genericMatch = null;
         MotifsTiers.LibelleCompare label = MotifsTiers.LibelleCompare.de(text);
+        MeilleurTiers sameAmount = new MeilleurTiers();
+        MeilleurTiers generic = new MeilleurTiers();
 
         for (Tiers payee : candidates) {
-            if (!MotifsTiers.motifPrepare(payee.getPattern()).reconnait(label)) continue;
+            int precision = MotifsTiers.motifPrepare(payee.getPattern()).precision(label);
+            if (precision == MotifsTiers.MotifPrepare.AUCUNE) continue;
 
             if (payee.getAmount() == null) {
-                if (genericMatch == null) genericMatch = payee;
+                generic.proposer(payee, precision);
             } else if (amount != null && payee.getAmount().compareTo(amount) == 0) {
-                return Optional.of(payee); // correspondance exacte nom + montant : priorite absolue
+                sameAmount.proposer(payee, precision);
             }
         }
-        return Optional.ofNullable(genericMatch);
+        // Correspondance motif + montant exact : priorite absolue sur un tiers generique.
+        return Optional.ofNullable(sameAmount.tiers != null ? sameAmount.tiers : generic.tiers);
+    }
+
+    /**
+     * Tiers retenu parmi plusieurs qui reconnaissent un meme libelle : le motif
+     * le plus precis (voir MotifPrepare#precision), puis le tiers le plus ancien.
+     * Le premier rencontre l'emportait, dans l'ordre sans garantie de
+     * findAll() : modifier un tiers pouvait suffire a changer celui que
+     * l'import attribuait.
+     */
+    private static final class MeilleurTiers {
+        private Tiers tiers;
+        private int precision = MotifsTiers.MotifPrepare.AUCUNE;
+
+        void proposer(Tiers candidat, int precisionCandidat) {
+            boolean plusPrecis = precisionCandidat > precision;
+            boolean plusAncien = precisionCandidat == precision && plusPetitId(candidat, tiers);
+            if (tiers == null || plusPrecis || plusAncien) {
+                tiers = candidat;
+                precision = precisionCandidat;
+            }
+        }
+
+        private static boolean plusPetitId(Tiers candidat, Tiers actuel) {
+            if (candidat.getId() == null) return false;
+            return actuel.getId() == null || candidat.getId() < actuel.getId();
+        }
     }
 
     private static boolean sameAmount(BigDecimal a, BigDecimal b) {
@@ -181,7 +261,7 @@ public class ServiceTiers {
      *   tiers generique sans montant), on le renvoie tel quel (son nom peut
      *   avoir ete renomme manuellement par l'utilisateur : c'est ce nom
      *   "canonique" qui sera utilise sur la transaction) ;
-     * - sinon, un nouveau tiers "generique" (SANS montant, voir Payee#amount)
+     * - sinon, un nouveau tiers "generique" (SANS montant, voir Tiers#amount)
      *   est cree automatiquement avec pour nom ET pour motif le texte brut
      *   rencontre (tel quel, sans etoile ajoutee : voir matchesPatternField
      *   pour le traitement). Le montant n'est jamais renseigne automatiquement
@@ -285,13 +365,34 @@ public class ServiceTiers {
      */
     Tiers createFromBankLabel(String rawText, List<Tiers> knownPayees) {
         MotifsTiers.TiersSuggere suggested = MotifsTiers.suggestFromBankLabel(rawText);
+        String name = LongueurTexte.tronquer(suggested.name());
+        Optional<Tiers> homonym = knownPayees.stream()
+                .filter(p -> p.getAmount() == null && p.getName() != null && p.getName().equalsIgnoreCase(name))
+                .min(Comparator.comparing(Tiers::getId, Comparator.nullsLast(Comparator.naturalOrder())));
+        if (homonym.isPresent()) return withAddedPattern(homonym.get(), suggested.pattern());
         Tiers created = new Tiers();
-        created.setName(LongueurTexte.tronquer(suggested.name()));
+        created.setName(name);
         created.setPattern(suggested.pattern());
         created.setAmount(null);
         Tiers saved = payeeRepository.save(created);
         knownPayees.add(saved);
         return saved;
+    }
+
+    /**
+     * Meme commercant sous un autre prefixe bancaire (« ACHAT CB X », puis
+     * « CREDIT CARTE BANCAIRE X ») : le tiers deja nomme X recoit ce motif en
+     * plus, au lieu d'un second tiers X. Chaque prefixe creait sinon son
+     * propre tiers, tous du meme nom.
+     */
+    private Tiers withAddedPattern(Tiers payee, String pattern) {
+        boolean known = Arrays.stream(payee.getPattern().split(";"))
+                .anyMatch(segment -> segment.trim().equalsIgnoreCase(pattern));
+        if (known) return payee;
+        payee.setPattern(payee.getPattern() + ";" + pattern);
+        payeeRepository.save(payee);
+        log.info("Tiers {} ({}) : motif « {} » ajoute a l'import", payee.getName(), payee.getId(), pattern);
+        return payee;
     }
 
     /** Charge tous les tiers, pour etre reutilise a travers tout un lot (import, migration...). */

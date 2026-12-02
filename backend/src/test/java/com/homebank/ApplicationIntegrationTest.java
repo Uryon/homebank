@@ -1,10 +1,10 @@
 package com.homebank;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockMultipartFile;
@@ -103,6 +103,26 @@ class ApplicationIntegrationTest {
             payeeExists |= payeeName.equals(payee.path("name").asText());
         }
         assertThat(payeeExists).isTrue();
+    }
+
+    /**
+     * Reglages Jackson 3 : un booleen absent du corps garde sa valeur par defaut,
+     * mais un null explicite pour un booleen, ou du texte apres le JSON, est refuse.
+     */
+    @Test
+    void corpsJson_booleenAbsentAccepte_nullOuTexteEnTropRefuses() throws Exception {
+        JsonNode created = json.readTree(mvc.perform(post("/api/categories").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\": \"Sans booleens\", \"type\": \"EXPENSE\"}"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8));
+        assertThat(created.path("hidden").asBoolean()).isFalse();
+        assertThat(created.path("annualized").asBoolean()).isFalse();
+
+        mvc.perform(post("/api/categories").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\": \"Booleen null\", \"type\": \"EXPENSE\", \"hidden\": null}"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(post("/api/categories").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\": \"Texte en trop\", \"type\": \"EXPENSE\"} {\"name\": \"x\"}"))
+                .andExpect(status().isBadRequest());
     }
 
     @Test

@@ -102,6 +102,7 @@ class ServiceRapprochementTest {
         ValidationRapprochementDTO result = service.validatePendingUpTo(1L, DATE_RELEVE);
 
         assertThat(result.validatedCount()).isEqualTo(2);
+        assertThat(result.validatedIds()).containsExactly(1L, 2L);
         assertThat(achat.isValidated()).isTrue();
         assertThat(virementDebit.isValidated()).isTrue();
         assertThat(virementCredit.isValidated()).isTrue();

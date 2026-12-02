@@ -42,13 +42,18 @@ import MergeModal from './MergeModal.vue'
 import FieldError from './FieldError.vue'
 import { useFieldErrors } from '../services/fieldErrors'
 import { formatAmount } from '../services/format'
+import { isId, isString, noPayload } from '../services/emitValidators'
 
 const props = defineProps({
   /** Tiers sélectionnés (au moins deux), dans l'ordre de la sélection. */
   payees: { type: Array, required: true },
   confirming: { type: Boolean, default: false }
 })
-const emit = defineEmits(['confirm', 'cancel'])
+const emit = defineEmits({
+  /** Tiers conservé et motif final de la fusion. */
+  confirm: (choice) => isId(choice?.targetId) && isString(choice.pattern),
+  cancel: noPayload
+})
 
 const targetId = ref(props.payees[0]?.id ?? null)
 const pattern = ref(patternOf(targetId.value))

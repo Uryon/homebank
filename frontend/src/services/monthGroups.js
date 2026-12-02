@@ -29,6 +29,22 @@ export function startsNewMonth(transactions, index) {
   return monthKey(transactions[index].date) !== monthKey(transactions[index - 1].date)
 }
 
+/**
+ * Intertitres à insérer dans la liste affichée, par index de la ligne qu'ils
+ * précèdent : libellé du mois, nombre de transactions et solde (pris dans
+ * `summaries`, calculés sur toute la liste filtrée). Calculé une fois par lot
+ * affiché, pas ligne par ligne au rendu.
+ */
+export function monthHeadersByIndex(transactions, summaries) {
+  const headers = new Map()
+  transactions.forEach((t, index) => {
+    if (!startsNewMonth(transactions, index)) return
+    const { count, total } = summaries.get(monthKey(t.date)) || { count: 0, total: 0 }
+    headers.set(index, { label: formatMonthHeading(t.date), count, total })
+  })
+  return headers
+}
+
 const headingFormatter = new Intl.DateTimeFormat('fr-FR', { month: 'long', year: 'numeric', timeZone: 'UTC' })
 
 /** « novembre 2026 » → « Novembre 2026 ». */

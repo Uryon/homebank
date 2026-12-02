@@ -12,7 +12,9 @@
  */
 export function splitFirstAmountError(total, first, formatTotal = String) {
   const totalAmount = Number(total)
-  const firstAmount = Number(first)
+  // Arrondi au centime comme le backend : -19,999 sur -20,00 passait ici,
+  // puis était refusé à l'envoi (1re partie égale au total une fois arrondie).
+  const firstAmount = Math.round(Number(first) * 100) / 100
   if (first == null || first === '' || !Number.isFinite(firstAmount) || firstAmount === 0) {
     return 'Saisissez un montant non nul pour la 1ère partie.'
   }

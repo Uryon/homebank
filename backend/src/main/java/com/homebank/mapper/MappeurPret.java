@@ -3,7 +3,7 @@ package com.homebank.mapper;
 import com.homebank.dto.LigneAmortissementDTO;
 import com.homebank.dto.PretDTO;
 import com.homebank.model.Pret;
-import com.homebank.service.ServicePret;
+import com.homebank.service.CalculEcheancier;
 import org.springframework.stereotype.Component;
 
 import java.util.List;
@@ -11,15 +11,13 @@ import java.util.List;
 @Component
 public class MappeurPret {
 
-    private final ServicePret loanService;
-
-    public MappeurPret(ServicePret loanService) {
-        this.loanService = loanService;
-    }
-
     /** DTO simple (liste) : inclut les indicateurs calcules (capital restant du, fin, total interets). */
     public PretDTO toDTO(Pret loan) {
-        List<LigneAmortissementDTO> schedule = loanService.computeSchedule(loan);
+        return toDTO(loan, CalculEcheancier.computeSchedule(loan));
+    }
+
+    /** Idem, a partir d'un echeancier deja calcule (voir ServicePret#schedule). */
+    public PretDTO toDTO(Pret loan, List<LigneAmortissementDTO> schedule) {
         return PretDTO.builder()
                 .id(loan.getId())
                 .name(loan.getName())
@@ -30,9 +28,9 @@ public class MappeurPret {
                 .monthlyPayment(loan.getMonthlyPayment())
                 .monthlyInsurance(loan.getMonthlyInsurance())
                 .notes(loan.getNotes())
-                .currentRemainingBalance(loanService.currentRemainingBalance(loan, schedule))
-                .payoffDate(loanService.payoffDate(schedule))
-                .totalInterest(loanService.totalInterest(schedule))
+                .currentRemainingBalance(CalculEcheancier.currentRemainingBalance(loan, schedule))
+                .payoffDate(CalculEcheancier.payoffDate(schedule))
+                .totalInterest(CalculEcheancier.totalInterest(schedule))
                 .build();
     }
 }

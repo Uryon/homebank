@@ -47,7 +47,7 @@
             :class="{ dragging, filled: !!file }"
             for="import-file"
             @dragover.prevent="dragging = true"
-            @dragleave="dragging = false"
+            @dragleave="onDragLeave"
             @drop.prevent="onDrop"
           >
             <Icon name="import" size="lg" />
@@ -166,7 +166,7 @@ import { ImportAPI, TransactionsAPI } from '../services/api'
 import { dataStore } from '../services/dataStore'
 import { needsCategory } from '../services/categories'
 import { activeAccounts } from '../services/accounts'
-import { alertApiError } from '../services/errors'
+import { alertApiError, refreshAfterSavedAction } from '../services/errors'
 import { VISIBLE_ERRORS_LIMIT, formatFileSize, importFileProblem, importOutcome, lastImportLabel, resultTileLabels } from '../services/importResult'
 import Icon from '../components/Icon.vue'
 import BackupCard from '../components/BackupCard.vue'
@@ -199,9 +199,12 @@ const visibleErrors = computed(() => {
 const hiddenErrorCount = computed(() => (result.value?.errors?.length || 0) - visibleErrors.value.length)
 
 const previouslyDeleted = computed(() => result.value?.previouslyDeleted || [])
-/** Devise du compte importé, pour afficher les montants des lignes non reprises. */
+/**
+ * Devise du compte importé, pour afficher les montants des lignes non reprises :
+ * celle du compte de l'import, pas du compte choisi ensuite dans la liste.
+ */
 const importCurrency = computed(() =>
-  dataStore.state.accounts.find(a => a.id === accountId.value)?.currency || DEFAULT_CURRENCY)
+  dataStore.state.accounts.find(a => a.id === importedAccountId.value)?.currency || DEFAULT_CURRENCY)
 
 const fileSize = computed(() => formatFileSize(file.value?.size))
 
@@ -218,6 +221,15 @@ async function loadLastImport() {
     // Information secondaire : en cas d'échec, la ligne n'est simplement pas
     // affichée (l'erreur serveur éventuelle est déjà signalée par App.vue).
   }
+}
+
+/**
+ * Le survol ne s'arrête qu'en quittant vraiment la zone : dragleave est aussi
+ * émis en passant sur l'icône ou le texte qu'elle contient, ce qui faisait
+ * clignoter son surlignage pendant le glisser.
+ */
+function onDragLeave(event) {
+  if (!event.currentTarget.contains(event.relatedTarget)) dragging.value = false
 }
 
 /** Dépôt par glisser-déposer : même chemin que le sélecteur de fichier (onFileChange). */
@@ -274,7 +286,7 @@ async function undoImport() {
   try {
     const { deleted } = await TransactionsAPI.undoCreation(ids)
     result.value = null
-    await dataStore.refreshAll()
+    await refreshAfterSavedAction(dataStore.refreshAll)
     notify(`Import annulé : ${pluralize(deleted, 'transaction supprimée', 'transactions supprimées')}.`, 'success')
   } catch (e) {
     alertApiError("Erreur lors de l'annulation de l'import", e)
@@ -287,19 +299,28 @@ async function doImport() {
   loading.value = true
   result.value = null
   showAllErrors.value = false
+  const targetAccountId = accountId.value
   try {
     result.value = format.value === 'csv'
-        ? await ImportAPI.csv(file.value, accountId.value)
-        : await ImportAPI.qif(file.value, accountId.value)
-    importedAccountId.value = accountId.value
-    // L'import change les soldes et peut créer des tiers et des catégories :
-    // rafraîchit tout le cache partagé (sidebar, pages Comptes, Transactions...).
-    await dataStore.refreshAll()
-    await loadLastImport()
-    const outcome = importOutcome(result.value)
-    notify(outcome.message, outcome.type, outcome.type === 'success' ? undefined : 6000)
+        ? await ImportAPI.csv(file.value, targetAccountId)
+        : await ImportAPI.qif(file.value, targetAccountId)
   } catch (e) {
     alertApiError("Erreur lors de l'import", e)
+    loading.value = false
+    return
+  }
+  importedAccountId.value = targetAccountId
+  const outcome = importOutcome(result.value)
+  notify(outcome.message, outcome.type, outcome.type === 'success' ? undefined : 6000)
+  loadLastImport()
+  // L'import change les soldes et peut créer des tiers et des catégories :
+  // rafraîchit tout le cache partagé (sidebar, pages Comptes, Transactions...).
+  // Un échec ici n'annule pas l'import, déjà enregistré : il ne doit pas être
+  // annoncé comme une « erreur lors de l'import ».
+  try {
+    await dataStore.refreshAll()
+  } catch (e) {
+    alertApiError("Import enregistré, mais l'actualisation des données a échoué", e)
   } finally {
     loading.value = false
   }

@@ -69,7 +69,8 @@ public class ServiceOperationsCompte {
                 .add(transactionRepository.sumAmountByAccountIdAsOf(accountId, date));
         BigDecimal gap = actual.subtract(computedBalance);
         if (gap.signum() == 0) {
-            throw new IllegalArgumentException("Le solde est déjà de " + computedBalance + " à cette date : aucun ajustement nécessaire.");
+            throw new IllegalArgumentException("Le solde est déjà de " + Montant.enTexte(computedBalance, account.getCurrency())
+                    + " à cette date : aucun ajustement nécessaire.");
         }
 
         Transaction adjustment = new Transaction();

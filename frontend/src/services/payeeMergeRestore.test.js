@@ -14,7 +14,7 @@ function fakeApi(remainingIds) {
   let nextId = 100
   return {
     payees: {
-      create: vi.fn(async () => ({ id: nextId++ })),
+      restore: vi.fn(async () => ({ id: nextId++ })),
       update: vi.fn(),
       list: vi.fn(async () => remainingIds.map(id => ({ id })))
     },
@@ -37,13 +37,13 @@ describe('restorePayeeMerge', () => {
     const api = fakeApi([1, 100])
     await restorePayeeMerge(planPayeeMergeRestore({ payees, transactions }, [2], 1), api)
     expect(api.payees.update).toHaveBeenCalledWith(1, { name: 'Carrefour', pattern: 'CARREFOUR', amount: null, categoryId: null })
-    expect(api.payees.create).toHaveBeenCalledTimes(1)
+    expect(api.payees.restore).toHaveBeenCalledTimes(1)
     expect(api.transactions.bulkUpdate).toHaveBeenCalledWith({ ids: [11, 12], payeeProvided: true, payeeId: 100 })
   })
 
   it('recrée le tiers conservé s’il a été nettoyé comme orphelin', async () => {
     const api = fakeApi([100])
     await restorePayeeMerge(planPayeeMergeRestore({ payees, transactions }, [2], 1), api)
-    expect(api.payees.create).toHaveBeenLastCalledWith({ name: 'Carrefour', pattern: 'CARREFOUR', amount: null, categoryId: null })
+    expect(api.payees.restore).toHaveBeenLastCalledWith({ name: 'Carrefour', pattern: 'CARREFOUR', amount: null, categoryId: null })
   })
 })

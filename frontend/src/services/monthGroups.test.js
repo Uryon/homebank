@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { formatMonthHeading, monthKey, startsNewMonth, summarizeByMonth } from './monthGroups'
+import { formatMonthHeading, monthHeadersByIndex, monthKey, startsNewMonth, summarizeByMonth } from './monthGroups'
 
 const list = [
   { date: '2026-11-06', amount: -12.4 },
@@ -28,5 +28,12 @@ describe('monthGroups', () => {
     expect(formatMonthHeading('2026-11-06')).toBe('Novembre 2026')
     expect(formatMonthHeading('2026-08-01')).toBe('Août 2026')
     expect(formatMonthHeading('')).toBe('')
+  })
+
+  it('place un intertitre avant chaque nouveau mois du lot affiché', () => {
+    const headers = monthHeadersByIndex(list.slice(0, 3), summarizeByMonth(list))
+    expect([...headers.keys()]).toEqual([0, 2])
+    expect(headers.get(0)).toEqual({ label: 'Novembre 2026', count: 2, total: 86.69 })
+    expect(headers.get(2)).toEqual({ label: 'Octobre 2026', count: 2, total: -0.3 })
   })
 })

@@ -35,6 +35,7 @@
  */
 import { computed } from 'vue'
 import { formatAmount, formatDate } from '../services/format'
+import { noPayload } from '../services/emitValidators'
 
 const props = defineProps({
   visible: { type: Boolean, default: false },
@@ -48,7 +49,7 @@ const props = defineProps({
   total: { type: Number, default: 0 }
 })
 
-defineEmits(['stay', 'leave'])
+defineEmits({ stay: noPayload, leave: noPayload })
 
 const positionStyle = computed(() => ({
   left: props.x + 'px',

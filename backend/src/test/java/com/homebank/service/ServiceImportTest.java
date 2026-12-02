@@ -9,7 +9,6 @@ import com.homebank.model.TransactionSupprimee;
 import com.homebank.repository.DepotLigneImportee;
 import com.homebank.repository.DepotTransaction;
 import com.homebank.repository.DepotTransactionSupprimee;
-import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -58,8 +57,6 @@ class ServiceImportTest {
     private ServiceDernierImport dernierImportService;
     @Mock
     private PlatformTransactionManager transactionManager;
-    @Mock
-    private EntityManager entityManager;
 
     private ServiceImport service;
     private final Compte account = new Compte();
@@ -67,7 +64,7 @@ class ServiceImportTest {
     @BeforeEach
     void setUp() {
         service = new ServiceImport(accountService, categoryService, transactionRepository,
-                deletedTransactionRepository, importedLineRepository, payeeService, dernierImportService, transactionManager, entityManager);
+                deletedTransactionRepository, importedLineRepository, payeeService, dernierImportService, transactionManager);
         account.setId(1L);
         when(accountService.findById(1L)).thenReturn(account);
     }

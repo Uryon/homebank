@@ -1,6 +1,6 @@
 <template>
-  <div class="modal-overlay" @click.self="$emit('close')">
-    <div v-dialog="() => $emit('close')" class="modal" role="dialog" aria-modal="true" aria-labelledby="reconcile-title">
+  <dialog v-dialog="() => $emit('close')" class="modal-overlay" aria-labelledby="reconcile-title" @click.self="$emit('close')">
+    <div class="modal">
       <h2 id="reconcile-title">Rapprocher « {{ account.name }} »</h2>
       <p class="reconcile-intro">
         Saisissez le solde affiché sur votre relevé bancaire à une date : HomeBank le compare
@@ -61,7 +61,7 @@
         </button>
       </div>
     </div>
-  </div>
+  </dialog>
 </template>
 
 <script setup>
@@ -72,8 +72,6 @@
  */
 import { computed, ref } from 'vue'
 import { AccountsAPI } from '../services/api'
-import { dataStore } from '../services/dataStore'
-import { pendingIdsUpTo } from '../services/accounts'
 import { alertApiError } from '../services/errors'
 import { notify } from '../services/feedback'
 import { exportDashboardAfterReconciliation } from '../services/dashboardExport'
@@ -83,11 +81,16 @@ import FieldError from './FieldError.vue'
 import { useFieldErrors } from '../services/fieldErrors'
 import Icon from './Icon.vue'
 import Money from './Money.vue'
+import { isIdList, noPayload } from '../services/emitValidators'
 
 const props = defineProps({
   account: { type: Object, required: true }
 })
-const emit = defineEmits(['close', 'validated'])
+const emit = defineEmits({
+  close: noPayload,
+  /** Ids des transactions validées par le rapprochement, renvoyés par le serveur. */
+  validated: isIdList
+})
 
 const todayIso = toLocalIsoDate()
 const date = ref(todayIso)
@@ -95,6 +98,8 @@ const date = ref(todayIso)
 const statementBalance = ref(null)
 const result = ref(null)
 const busy = ref(false)
+// Change à chaque frappe : écarte la réponse d'une comparaison lancée avant (voir compare).
+let inputVersion = 0
 
 const currencyLabel = computed(() => props.account.currency || DEFAULT_CURRENCY)
 const formattedDate = computed(() => formatDate(result.value?.date))
@@ -116,6 +121,7 @@ const formattedPendingTotal = computed(() => formatAmount(result.value?.pendingT
  */
 function invalidateResult() {
   result.value = null
+  inputVersion++
 }
 
 const { errors, check, clear, invalidAttrs } = useFieldErrors({ date: 'reconcile-date', balance: 'reconcile-balance' })
@@ -148,8 +154,11 @@ async function compare() {
   })
   if (!valid) return
   busy.value = true
+  const version = inputVersion
   try {
-    result.value = await AccountsAPI.reconciliation(props.account.id, date.value, statementBalance.value)
+    const comparison = await AccountsAPI.reconciliation(props.account.id, date.value, statementBalance.value)
+    // Saisie modifiée pendant le calcul : ce résultat n'est plus celui demandé.
+    if (version === inputVersion) result.value = comparison
   } catch (e) {
     alertApiError('Rapprochement impossible', e)
   } finally {
@@ -159,11 +168,10 @@ async function compare() {
 
 async function validatePending() {
   busy.value = true
-  // Relevées avant validation, pour le bouton « Annuler » (voir Accounts.vue#onReconciled).
-  const validatedIds = pendingIdsUpTo(dataStore.state.transactions, props.account.id, result.value.date)
+  const statementDate = result.value.date
   try {
-    const { validatedCount } = await AccountsAPI.validateReconciled(props.account.id, result.value.date)
-    notify(`${pluralize(validatedCount, 'opération validée', 'opérations validées')} : compte rapproché au ${formattedDate.value}.`, 'success')
+    const { validatedCount, validatedIds } = await AccountsAPI.validateReconciled(props.account.id, statementDate)
+    notify(`${pluralize(validatedCount, 'opération validée', 'opérations validées')} : compte rapproché au ${formatDate(statementDate)}.`, 'success')
     emit('validated', validatedIds)
     // PDF du tableau de bord à jour des comptes vérifiés, en arrière-plan.
     exportDashboardAfterReconciliation()

@@ -60,11 +60,12 @@
 import { ref, computed, watch, nextTick } from 'vue'
 import { normalizeSearch } from '../services/search'
 import Icon from './Icon.vue'
+import { isOptionalId } from '../services/emitValidators'
 
 const props = defineProps({
   modelValue: { type: Number, default: null },
   // Liste des catégories existantes, sous la forme { id, label, type, selectable }.
-  // "type" est celui deja porte par le modele existant (Category#type :
+  // "type" est celui deja porte par le modele existant (Categorie#type :
   // INCOME / EXPENSE / BOTH), jamais recalcule ici a partir du nom.
   // "selectable" (voir services/categories.js) distingue les sous-categories
   // (toujours selectionnables) des categories racine qui ont des enfants
@@ -85,7 +86,10 @@ const props = defineProps({
   transactionType: { type: String, default: null }
 })
 
-const emit = defineEmits(['update:modelValue'])
+const emit = defineEmits({
+  /** Id de la catégorie choisie, null si elle est retirée (jamais de texte libre). */
+  'update:modelValue': isOptionalId
+})
 
 const rootEl = ref(null)
 const inputEl = ref(null)
@@ -194,6 +198,9 @@ function closeDropdown() {
  */
 function onEscape(event) {
   if (!open.value) return
+  // preventDefault : sans lui, le navigateur fermerait aussi la fenêtre <dialog>
+  // qui contient le champ (voir directives/dialog.js).
+  event.preventDefault()
   event.stopPropagation()
   closeDropdown()
 }

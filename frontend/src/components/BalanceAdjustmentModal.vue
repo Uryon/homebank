@@ -1,6 +1,6 @@
 <template>
-  <div class="modal-overlay" @click.self="$emit('close')">
-    <div v-dialog="() => $emit('close')" class="modal" role="dialog" aria-modal="true" aria-labelledby="adjust-title">
+  <dialog v-dialog="() => $emit('close')" class="modal-overlay" aria-labelledby="adjust-title" @click.self="$emit('close')">
+    <div class="modal">
       <h2 id="adjust-title">Actualiser le solde de « {{ account.name }} »</h2>
       <p class="adjust-intro">
         Saisissez la valeur réelle du compte (relevé, valeur du placement…). HomeBank enregistre
@@ -30,7 +30,7 @@
         </button>
       </div>
     </div>
-  </div>
+  </dialog>
 </template>
 
 <script setup>
@@ -48,13 +48,18 @@ import AmountInput from './AmountInput.vue'
 import FieldError from './FieldError.vue'
 import { useFieldErrors } from '../services/fieldErrors'
 import Money from './Money.vue'
+import { hasId, noPayload } from '../services/emitValidators'
 
 const props = defineProps({
   account: { type: Object, required: true },
   /** Solde courant calculé par HomeBank (voir dataStore.state.balances), pré-rempli dans le champ. */
   currentBalance: { type: Number, default: 0 }
 })
-const emit = defineEmits(['close', 'saved'])
+const emit = defineEmits({
+  close: noPayload,
+  /** Transaction d'ajustement créée par l'API. */
+  saved: hasId
+})
 
 const todayIso = toLocalIsoDate()
 const date = ref(todayIso)

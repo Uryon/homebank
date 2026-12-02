@@ -7,6 +7,8 @@ import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.util.List;
+
 public interface DepotTiers extends JpaRepository<Tiers, Long> {
 
     /**
@@ -28,4 +30,7 @@ public interface DepotTiers extends JpaRepository<Tiers, Long> {
     @Modifying
     @Query("update Tiers p set p.category = null where p.category = :category")
     void clearCategory(@Param("category") Categorie category);
+
+    /** Tiers portant ce nom, casse ignoree (voir ServiceTiers#ensureNoHomonym). */
+    List<Tiers> findByNameIgnoreCase(String name);
 }

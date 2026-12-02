@@ -20,7 +20,8 @@ export const TRANSACTION_SORT_DIRECTIONS = Object.freeze({ date: 'desc', payee: 
 const payeeCollator = new Intl.Collator('fr', { sensitivity: 'base', numeric: true })
 
 function compareBy(key) {
-  if (key === 'date') return (a, b) => (a.date || '').localeCompare(b.date || '')
+  // Même jour : ordre de saisie (id), dans le sens du tri, comme la colonne Solde.
+  if (key === 'date') return (a, b) => (a.date || '').localeCompare(b.date || '') || a.id - b.id
   if (key === 'payee') return (a, b) => payeeCollator.compare(a.payee || '', b.payee || '')
   if (key === 'expense' || key === 'income') return (a, b) => Number(a.amount) - Number(b.amount)
   return null
@@ -43,7 +44,7 @@ export function sortTransactions(transactions, sort) {
   const sign = sort.dir === 'desc' ? -1 : 1
   const byRecentDate = (a, b) => (b.date || '').localeCompare(a.date || '')
   return [...transactions].sort((a, b) => {
-    if (sort.key === 'payee' && !a.payee !== !b.payee) return a.payee ? -1 : 1
+    if (sort.key === 'payee' && Boolean(a.payee) !== Boolean(b.payee)) return a.payee ? -1 : 1
     return sign * compare(a, b) || byRecentDate(a, b)
   })
 }

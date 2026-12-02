@@ -2,7 +2,6 @@ package com.homebank.controller;
 
 import com.homebank.dto.CategorieDTO;
 import com.homebank.dto.DemandeFusionDTO;
-import com.homebank.mapper.MappeurCategorie;
 import com.homebank.service.ServiceCategorie;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -14,33 +13,29 @@ import java.util.List;
 public class ControleurCategorie {
 
     private final ServiceCategorie categoryService;
-    private final MappeurCategorie categoryMapper;
 
-    public ControleurCategorie(ServiceCategorie categoryService, MappeurCategorie categoryMapper) {
+    public ControleurCategorie(ServiceCategorie categoryService) {
         this.categoryService = categoryService;
-        this.categoryMapper = categoryMapper;
     }
 
     @GetMapping
     public List<CategorieDTO> findAll() {
-        return categoryService.findAll().stream()
-                .map(categoryMapper::toDTO)
-                .toList();
+        return categoryService.findAll();
     }
 
     @GetMapping("/{id}")
     public CategorieDTO findById(@PathVariable Long id) {
-        return categoryMapper.toDTO(categoryService.findById(id));
+        return categoryService.findDtoById(id);
     }
 
     @PostMapping
     public ResponseEntity<CategorieDTO> create(@RequestBody CategorieDTO payload) {
-        return ResponseEntity.ok(categoryMapper.toDTO(categoryService.create(payload)));
+        return ResponseEntity.ok(categoryService.create(payload));
     }
 
     @PutMapping("/{id}")
     public CategorieDTO update(@PathVariable Long id, @RequestBody CategorieDTO payload) {
-        return categoryMapper.toDTO(categoryService.update(id, payload));
+        return categoryService.update(id, payload);
     }
 
     @DeleteMapping("/{id}")
@@ -51,12 +46,12 @@ public class ControleurCategorie {
 
     @PostMapping("/{id}/toggle-hidden")
     public CategorieDTO toggleHidden(@PathVariable Long id) {
-        return categoryMapper.toDTO(categoryService.toggleHidden(id));
+        return categoryService.toggleHidden(id);
     }
 
     @PostMapping("/{id}/toggle-annualized")
     public CategorieDTO toggleAnnualized(@PathVariable Long id) {
-        return categoryMapper.toDTO(categoryService.toggleAnnualized(id));
+        return categoryService.toggleAnnualized(id);
     }
 
     /**
@@ -66,6 +61,6 @@ public class ControleurCategorie {
      */
     @PostMapping("/merge")
     public CategorieDTO merge(@RequestBody DemandeFusionDTO request) {
-        return categoryMapper.toDTO(categoryService.merge(request.getSourceIds(), request.getTargetId()));
+        return categoryService.merge(request.getSourceIds(), request.getTargetId());
     }
 }

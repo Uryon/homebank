@@ -1,7 +1,6 @@
 package com.homebank.service;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import tools.jackson.databind.ObjectMapper;
 import com.homebank.dto.SauvegardeDTO;
 import com.homebank.repository.DepotSauvegarde;
 import org.junit.jupiter.api.BeforeEach;
@@ -24,6 +23,7 @@ import java.util.Map;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
@@ -46,7 +46,7 @@ class ServiceSauvegardeTest {
     @TempDir
     private Path dossier;
 
-    private final ObjectMapper json = new ObjectMapper().registerModule(new JavaTimeModule());
+    private final ObjectMapper json = new ObjectMapper();
     private ServiceSauvegarde service;
 
     @BeforeEach
@@ -69,7 +69,16 @@ class ServiceSauvegardeTest {
 
     @Test
     void verifier_accepteUneSauvegardeComplete() {
-        ServiceSauvegarde.verifier(sauvegarde("homebank", 1, tablesVides()));
+        SauvegardeDTO complete = sauvegarde("homebank", 1, tablesVides());
+        assertThatCode(() -> ServiceSauvegarde.verifier(complete)).doesNotThrowAnyException();
+    }
+
+    @Test
+    void verifier_accepteUneSauvegardeAnterieureSansLesLignesImportees() {
+        Map<String, List<Map<String, Object>>> tables = tablesVides();
+        tables.remove(DepotSauvegarde.LIGNES_IMPORTEES);
+        SauvegardeDTO ancienne = sauvegarde("homebank", 1, tables);
+        assertThatCode(() -> ServiceSauvegarde.verifier(ancienne)).doesNotThrowAnyException();
     }
 
     @Test
@@ -122,7 +131,7 @@ class ServiceSauvegardeTest {
     }
 
     @Test
-    void restaurer_ecritLesDonneesActuellesAvantDeLesRemplacer() throws IOException {
+    void restaurer_ecritLesDonneesActuellesAvantDeLesRemplacer() {
         when(depot.lire(any())).thenReturn(List.of());
         byte[] fichier = json.writeValueAsBytes(sauvegarde("homebank", 1, tablesVides()));
 
@@ -130,6 +139,49 @@ class ServiceSauvegardeTest {
 
         assertThat(avant).startsWith("homebank-avant-restauration-");
         assertThat(dossier.resolve(avant)).exists();
+        verify(depot).remplacerTout(any());
+    }
+
+    @Test
+    void restaurer_neGardeQueLesDernieresSauvegardesAvantRestauration() throws IOException {
+        when(depot.lire(any())).thenReturn(List.of());
+        for (int jour = 1; jour <= ServiceSauvegarde.CONSERVER_AVANT_RESTAURATION; jour++) {
+            Files.writeString(dossier.resolve("homebank-avant-restauration-2026-10-%02d_120000.json".formatted(jour)), "{}");
+        }
+        Files.writeString(dossier.resolve(ServiceSauvegarde.PREFIXE_AUTO + "2026-09-01.json"), "{}");
+        byte[] fichier = json.writeValueAsBytes(sauvegarde("homebank", 1, tablesVides()));
+
+        String avant = service.restaurer(fichier).sauvegardeAvant();
+
+        try (Stream<Path> fichiers = Files.list(dossier)) {
+            List<String> noms = fichiers.map(f -> f.getFileName().toString()).toList();
+            // La plus ancienne cède sa place à la nouvelle, qui sert à annuler ; l'automatique n'est pas touchée.
+            assertThat(noms).hasSize(ServiceSauvegarde.CONSERVER_AVANT_RESTAURATION + 1)
+                    .contains(avant, ServiceSauvegarde.PREFIXE_AUTO + "2026-09-01.json")
+                    .doesNotContain("homebank-avant-restauration-2026-10-01_120000.json");
+        }
+    }
+
+    @Test
+    void restaurer_aLieuMemeSiLaSauvegardeDeSecuriteEstImpossible() throws IOException {
+        // « Dossier » de sauvegarde occupé par un fichier : impossible d'y écrire.
+        Path occupe = Files.writeString(dossier.resolve("occupe"), "");
+        ServiceSauvegarde sansDossierUtilisable = new ServiceSauvegarde(depot, json, transactionManager, occupe.toString(), 3);
+        when(depot.lire(any())).thenReturn(List.of());
+        byte[] fichier = json.writeValueAsBytes(sauvegarde("homebank", 1, tablesVides()));
+
+        assertThat(sansDossierUtilisable.restaurer(fichier).sauvegardeAvant()).isNull();
+        verify(depot).remplacerTout(any());
+    }
+
+    @Test
+    void restaurerFichier_restaureUneSauvegardeDuDossier() throws IOException {
+        when(depot.lire(any())).thenReturn(List.of());
+        Files.write(dossier.resolve("homebank-auto-2026-11-20.json"),
+                json.writeValueAsBytes(sauvegarde("homebank", 1, tablesVides())));
+
+        assertThat(service.restaurerFichier("homebank-auto-2026-11-20.json").lignes())
+                .containsKeys(DepotSauvegarde.TABLES.stream().map(DepotSauvegarde.Table::nom).toArray(String[]::new));
         verify(depot).remplacerTout(any());
     }
 
@@ -154,7 +206,7 @@ class ServiceSauvegardeTest {
 
         try (Stream<Path> fichiers = Files.list(dossier)) {
             List<String> noms = fichiers.map(f -> f.getFileName().toString()).sorted().toList();
-            // 3 automatiques conservées (dont celle du jour) ; les autres sauvegardes ne sont jamais supprimées.
+            // 3 automatiques conservées (dont celle du jour) ; une sauvegarde avant restauration n'est pas concernée.
             assertThat(noms).containsExactly(
                     "homebank-auto-2026-11-03.json",
                     "homebank-auto-2026-11-04.json",

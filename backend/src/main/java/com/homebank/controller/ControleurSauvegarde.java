@@ -1,5 +1,6 @@
 package com.homebank.controller;
 
+import com.homebank.dto.DemandeAnnulationRestaurationDTO;
 import com.homebank.dto.InfoSauvegardeDTO;
 import com.homebank.dto.ResultatRestaurationDTO;
 import com.homebank.dto.SauvegardeDTO;
@@ -17,7 +18,6 @@ import org.springframework.web.multipart.MultipartFile;
 import java.io.IOException;
 import java.time.LocalDate;
 import java.time.ZoneId;
-import java.util.Map;
 
 /** Sauvegarde complète des données et restauration (voir ServiceSauvegarde). */
 @RestController
@@ -53,7 +53,7 @@ public class ControleurSauvegarde {
 
     /** Annule une restauration en revenant aux données écrites juste avant (voir ResultatRestaurationDTO#sauvegardeAvant). */
     @PostMapping("/restauration/annulation")
-    public ResultatRestaurationDTO annulerRestauration(@RequestBody Map<String, String> demande) {
-        return sauvegardeService.restaurerFichier(demande.get("fichier"));
+    public ResultatRestaurationDTO annulerRestauration(@RequestBody DemandeAnnulationRestaurationDTO demande) {
+        return sauvegardeService.restaurerFichier(demande.fichier());
     }
 }

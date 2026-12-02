@@ -19,6 +19,16 @@ describe('sortTransactions', () => {
     expect(ids(sortTransactions(list, { key: 'date', dir: 'asc' }))).toEqual([4, 3, 2, 1])
   })
 
+  it('range les opérations d\'un même jour dans l\'ordre de saisie en date croissante', () => {
+    // Liste reçue du serveur : date décroissante, puis id décroissant.
+    const sameDay = [
+      { id: 12, date: '2026-11-20', amount: -3 },
+      { id: 11, date: '2026-11-20', amount: -5 },
+      { id: 10, date: '2026-11-19', amount: -8 }
+    ]
+    expect(ids(sortTransactions(sameDay, { key: 'date', dir: 'asc' }))).toEqual([10, 11, 12])
+  })
+
   it('trie par tiers sans tenir compte de la casse, les transactions sans tiers en dernier', () => {
     expect(ids(sortTransactions(list, { key: 'payee', dir: 'asc' }))).toEqual([4, 3, 1, 2])
     expect(ids(sortTransactions(list, { key: 'payee', dir: 'desc' }))).toEqual([1, 3, 4, 2])

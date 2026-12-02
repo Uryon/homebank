@@ -25,9 +25,11 @@ export function normalizeSearch(str) {
  */
 export function parseAmountQuery(str) {
   if (!str) return null
-  const match = str.trim().match(/^(>=|<=|[<>=])\s*(.+)$/)
+  // Espaces après l'opérateur retirés par trim() plutôt que par « \s*(.+) »,
+  // dont les deux parties se disputent les espaces (retours arrière en cascade).
+  const match = str.trim().match(/^(>=|<=|[<>=])(.+)$/)
   if (!match) return null
-  const value = parseAmountText(match[2])
+  const value = parseAmountText(match[2].trim())
   return value === null ? null : { operator: match[1], value }
 }
 
@@ -69,11 +71,34 @@ export function parseSearchTerms(query) {
 }
 
 /**
+ * Complète un critère (voir parseSearchTerms) avec le montant qu'il désigne,
+ * en centimes (null si ce n'est pas un montant), lu comme à la saisie (voir
+ * parseAmountText) : « 1234,50 » et « 1 234,50 » retrouvent 1 234,50 €, que
+ * les seules comparaisons de texte ratent (montant brut « 1234.5 », affichage
+ * avec une espace fine). Calculé une fois par critère, pas par transaction.
+ */
+export function withAmountCents(criterion) {
+  const value = parseAmountText(criterion.term)
+  return { ...criterion, cents: value === null ? null : Math.round(Number(value) * 100) }
+}
+
+/**
+ * Vrai si le montant du critère (voir withAmountCents) est celui de la
+ * transaction : au signe près, ou en valeur absolue pour un critère sans
+ * signe (« 12,50 » retrouve une dépense de -12,50 €, comme le texte brut).
+ */
+function sameAmount(idx, cents) {
+  if (cents == null || idx.amountCents == null) return false
+  return idx.amountCents === cents || (cents > 0 && -idx.amountCents === cents)
+}
+
+/**
  * Un critère matche l'index précalculé d'une transaction (voir
  * searchIndexById dans Transactions.vue) : en mode "contient" (défaut) il
  * suffit que le terme soit inclus dans le tiers, la catégorie, le mémo, le
  * libellé du relevé bancaire (transaction importée, utile quand le tiers a
- * été renommé depuis) ou le montant (mémo et libellé, textes libres, ne sont
+ * été renommé depuis) ou le montant (montant égal au centime près si le
+ * critère en est un, voir withAmountCents ; mémo et libellé, textes libres, ne sont
  * pas concernés par le mode "exact") ;
  * en mode "exact" (terme entre guillemets) il faut une égalité stricte —
  * contre le nom de la catégorie seul (categoryNameNormalized, ex : "Salaire")
@@ -85,10 +110,11 @@ export function parseSearchTerms(query) {
  * transactions » des pages Catégories et palette, qui sinon oubliait soit la
  * racine, soit ses enfants.
  */
-export function matchesSearchTerm(idx, { term, exact }) {
+export function matchesSearchTerm(idx, { term, exact, cents }) {
   const termAsAmount = term.replace(',', '.')
   if (exact) {
     return (
+      sameAmount(idx, cents) ||
       idx.payeeNormalized === term ||
       idx.categoryNormalized === term ||
       idx.categoryNormalized.startsWith(term + ' : ') ||
@@ -99,6 +125,7 @@ export function matchesSearchTerm(idx, { term, exact }) {
     )
   }
   return (
+    sameAmount(idx, cents) ||
     idx.payeeNormalized.includes(term) ||
     idx.categoryNormalized.includes(term) ||
     (idx.memoNormalized ?? '').includes(term) ||

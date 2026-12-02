@@ -143,4 +143,21 @@ class ServiceCategorisationAutoTest {
         assertThat(result.getPayeesUpdated()).isZero();
         assertThat(result.getTransactionsUpdated()).isEqualTo(1);
     }
+
+    @Test
+    void autoCategorize_tiersDejaSurUneCategorieMasquee_neLaReportePasSurSesTransactions() {
+        Categorie resilie = categorie(10L, "Ancien abonnement");
+        resilie.setHidden(true);
+        Tiers salle = tiers(1L, "Salle de sport", "Salle de sport", null);
+        salle.setCategory(resilie);
+        Transaction sansCategorie = transaction(1L, salle, null);
+        when(payeeRepository.findAll()).thenReturn(List.of(salle));
+        when(transactionRepository.findAllWithPayeeAndCategory()).thenReturn(List.of(sansCategorie));
+
+        CategorisationAutoResultatDTO result = categorisationAuto.autoCategorize();
+
+        assertThat(sansCategorie.getCategory()).isNull();
+        assertThat(salle.getCategory()).isSameAs(resilie);
+        assertThat(result.getTransactionsUpdated()).isZero();
+    }
 }

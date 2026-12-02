@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { monthlyPaymentFor } from './loanMath'
+import { annualRateError, monthlyPaymentFor } from './loanMath'
 
 describe('monthlyPaymentFor', () => {
   it('calcule la mensualité d\'un prêt à taux fixe', () => {
@@ -15,5 +15,17 @@ describe('monthlyPaymentFor', () => {
   it('renvoie null tant que capital ou durée manquent', () => {
     expect(monthlyPaymentFor(0, 3, 240)).toBeNull()
     expect(monthlyPaymentFor(200000, 3, null)).toBeNull()
+    expect(monthlyPaymentFor('abc', 3, 240)).toBeNull()
+    expect(monthlyPaymentFor(200000, 3, 'abc')).toBeNull()
+  })
+})
+
+describe('annualRateError', () => {
+  it('exige un taux, 0 compris pour un prêt sans intérêts', () => {
+    expect(annualRateError('')).toContain('Saisissez le taux')
+    expect(annualRateError(null)).toContain('Saisissez le taux')
+    expect(annualRateError(-1)).toBe('Le taux ne peut pas être négatif.')
+    expect(annualRateError(0)).toBe('')
+    expect(annualRateError(3.25)).toBe('')
   })
 })

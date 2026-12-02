@@ -1,6 +1,6 @@
 <template>
-  <div class="modal-overlay" @click.self="$emit('cancel')">
-    <div v-dialog="() => $emit('cancel')" class="modal" role="dialog" aria-modal="true">
+  <dialog v-dialog="() => $emit('cancel')" class="modal-overlay" @click.self="$emit('cancel')">
+    <div class="modal">
       <h2>{{ title }}</h2>
       <p v-if="description" class="merge-description">{{ description }}</p>
 
@@ -22,10 +22,11 @@
         </button>
       </div>
     </div>
-  </div>
+  </dialog>
 </template>
 
 <script setup>
+import { isId, noPayload } from '../services/emitValidators'
 defineProps({
   title: { type: String, required: true },
   description: { type: String, default: '' },
@@ -38,7 +39,12 @@ defineProps({
   confirmingLabel: { type: String, default: 'Fusion en cours…' }
 })
 
-defineEmits(['update:modelValue', 'confirm', 'cancel'])
+defineEmits({
+  /** Id de l'élément cible de la fusion. */
+  'update:modelValue': isId,
+  confirm: noPayload,
+  cancel: noPayload
+})
 </script>
 
 <style scoped>

@@ -46,7 +46,7 @@ import { onMounted, ref } from 'vue'
 import { BackupAPI } from '../services/api'
 import { dataStore } from '../services/dataStore'
 import { askConfirm, notify } from '../services/feedback'
-import { alertApiError } from '../services/errors'
+import { alertApiError, refreshAfterSavedAction } from '../services/errors'
 import { downloadBlob } from '../services/csvExport'
 import { pluralize, toLocalIsoDate } from '../services/format'
 import { useLastAction } from '../services/lastAction'
@@ -103,12 +103,12 @@ async function restore() {
     const result = await BackupAPI.restore(file.value)
     file.value = null
     if (fileInput.value) fileInput.value.value = ''
-    await dataStore.refreshAll()
+    await refreshAfterSavedAction(dataStore.refreshAll)
     notify(`Sauvegarde restaurée : ${pluralize(result.lignes.transactions, 'transaction', 'transactions')}.`, 'success')
     if (result.sauvegardeAvant) {
       setLastAction('Restauration', async () => {
         await BackupAPI.undoRestore(result.sauvegardeAvant)
-        await dataStore.refreshAll()
+        await refreshAfterSavedAction(dataStore.refreshAll)
       }, { retryable: true })
     }
     loadInfo()

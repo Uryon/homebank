@@ -25,4 +25,10 @@ describe('splitFirstAmountError', () => {
     )
     expect(splitFirstAmountError(100, 150)).toMatch(/inférieure au montant total \(100\)/)
   })
+
+  it('arrondit la 1ère partie au centime, comme le backend', () => {
+    expect(splitFirstAmountError(-20, -19.999)).toContain('inférieure au montant total')
+    expect(splitFirstAmountError(-20, -0.004)).toBe('Saisissez un montant non nul pour la 1ère partie.')
+    expect(splitFirstAmountError(-20, -19.994)).toBe('')
+  })
 })

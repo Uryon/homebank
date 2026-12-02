@@ -23,6 +23,9 @@ import java.util.Map;
 @RequestMapping("/api/transactions")
 public class ControleurTransaction {
 
+    /** Nombre de transactions supprimees, dans les reponses des suppressions. */
+    private static final String CLE_SUPPRIMEES = "deleted";
+
     private final ServiceTransaction transactionService;
     private final ServiceSuggestionPeriodique periodicSuggestionService;
     private final ServiceDoublon duplicateService;
@@ -185,7 +188,7 @@ public class ControleurTransaction {
     /** Annule une creation ou un import : suppression sans empreinte (voir ServiceSuppressionTransaction#undoCreation). */
     @PostMapping("/undo-creation")
     public Map<String, Integer> undoCreation(@RequestBody List<Long> ids) {
-        return Map.of("deleted", deletionService.undoCreation(ids));
+        return Map.of(CLE_SUPPRIMEES, deletionService.undoCreation(ids));
     }
 
     /** Annule une suppression (voir ServiceRestaurationTransaction#restore). */
@@ -200,15 +203,17 @@ public class ControleurTransaction {
      */
     @DeleteMapping("/bulk")
     public Map<String, Integer> deleteBulk(@RequestBody List<Long> ids) {
-        return Map.of("deleted", deletionService.deleteBulk(ids));
+        return Map.of(CLE_SUPPRIMEES, deletionService.deleteBulk(ids));
     }
 
     /**
      * Supprime les transactions en attente (non validees) : toutes, ou celles
-     * du seul compte accountId (liste filtree par compte).
+     * du seul compte accountId (liste filtree par compte). Renvoie leur nombre
+     * et leurs ids (jumelles de virement comprises), pour l'annulation.
      */
     @DeleteMapping("/pending")
-    public Map<String, Integer> deletePending(@RequestParam(required = false) Long accountId) {
-        return Map.of("deleted", deletionService.deleteAllPending(accountId));
+    public Map<String, Object> deletePending(@RequestParam(required = false) Long accountId) {
+        List<Long> deletedIds = deletionService.deleteAllPending(accountId);
+        return Map.of(CLE_SUPPRIMEES, deletedIds.size(), "deletedIds", deletedIds);
     }
 }

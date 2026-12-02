@@ -1,7 +1,9 @@
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { PayeesAPI, TransactionsAPI } from './api'
-import { alertApiError } from './errors'
+import { alertApiError, refreshAfterSavedAction } from './errors'
 import { dataStore } from './dataStore'
+import { categoryChipInfo } from './categories'
+import { categoryIdsByPayeeId, suggestedCategoryIdFor } from './payeeFilters'
 
 /**
  * Catégorisation automatique en masse (voir ServiceCategorisationAuto#autoCategorize
@@ -31,7 +33,7 @@ export function usePayeeAutoCategorize({ payees, refreshAfterMutation, setLastAc
       : null
     await Promise.all([...payeeUpdates, transactionUpdate])
     autoCategorizeResult.value = null
-    await Promise.all([refreshAfterMutation(), dataStore.refreshTransactions()])
+    await Promise.all([refreshAfterMutation(), refreshAfterSavedAction(dataStore.refreshTransactions)])
   }
 
   /** Revalide aussi les transactions, pas seulement les tiers : des transactions peuvent avoir changé. */
@@ -55,4 +57,59 @@ export function usePayeeAutoCategorize({ payees, refreshAfterMutation, setLastAc
   }
 
   return { autoCategorizing, autoCategorizeResult, runAutoCategorize }
+}
+
+/**
+ * Suggestion de catégorie, tiers par tiers : un tiers sans catégorie dont les
+ * transactions catégorisées s'accordent sur une seule (voir
+ * suggestedCategoryIdFor) se la voit proposer, applicable en un clic et
+ * annulable. Calculé une fois quand tiers, transactions ou catégories
+ * changent, jamais au rendu.
+ *
+ * - `payees` / `categoriesById` : tiers de la page et Map id → catégorie (refs) ;
+ * - `categoryLabel(id)` : libellé « Parent : Enfant » de l'info-bulle ;
+ * - `refreshAfterMutation`, `setLastAction` : comme usePayeeAutoCategorize.
+ */
+export function usePayeeCategorySuggestions({ payees, categoriesById, categoryLabel, refreshAfterMutation, setLastAction }) {
+  /** Catégories des transactions déjà catégorisées de chaque tiers, indexées une seule fois. */
+  const categoryIdsByPayee = computed(() => categoryIdsByPayeeId(dataStore.state.transactions))
+
+  /** Suggestion par id de tiers : { categoryId, path « Parent › Enfant » comme les pastilles, title }. */
+  const suggestionByPayeeId = computed(() => {
+    const suggestions = new Map()
+    for (const payee of payees.value) {
+      const categoryId = suggestedCategoryIdFor(payee, categoryIdsByPayee.value, categoriesById.value)
+      if (!categoryId) continue
+      suggestions.set(payee.id, {
+        categoryId,
+        path: categoryChipInfo(categoryId, categoriesById.value)?.path || '—',
+        title: `Toutes les transactions déjà catégorisées de ce tiers utilisent ${categoryLabel(categoryId)} — cliquer pour appliquer cette catégorie au tiers`
+      })
+    }
+    return suggestions
+  })
+
+  const applyingSuggestionId = ref(null)
+
+  /** Applique la catégorie suggérée sans passer par l'édition complète de la ligne. */
+  async function applySuggestion(payee) {
+    const categoryId = suggestionByPayeeId.value.get(payee.id)?.categoryId
+    if (!categoryId) return
+    applyingSuggestionId.value = payee.id
+    try {
+      const fields = { name: payee.name, pattern: payee.pattern, amount: payee.amount }
+      await PayeesAPI.update(payee.id, { ...fields, categoryId })
+      await refreshAfterMutation()
+      setLastAction('Catégorie suggérée appliquée', async () => {
+        await PayeesAPI.update(payee.id, { ...fields, categoryId: null })
+        await refreshAfterMutation()
+      })
+    } catch (e) {
+      alertApiError("Erreur lors de l'application de la catégorie suggérée", e)
+    } finally {
+      applyingSuggestionId.value = null
+    }
+  }
+
+  return { suggestionByPayeeId, applyingSuggestionId, applySuggestion }
 }

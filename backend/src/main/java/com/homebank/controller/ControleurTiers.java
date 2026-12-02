@@ -33,9 +33,11 @@ public class ControleurTiers {
         return payeeService.findAll();
     }
 
+    /** `restauration` : recreation par une annulation, homonyme permis (voir ServiceTiers#create). */
     @PostMapping
-    public ResponseEntity<TiersDTO> create(@RequestBody TiersDTO payee) {
-        return ResponseEntity.ok(payeeService.create(payee));
+    public ResponseEntity<TiersDTO> create(@RequestBody TiersDTO payee,
+                                           @RequestParam(defaultValue = "false") boolean restauration) {
+        return ResponseEntity.ok(payeeService.create(payee, restauration));
     }
 
     @PutMapping("/{id}")

@@ -25,6 +25,8 @@ public class GlobalExceptionHandler {
 
     private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
     private static final String ERROR_KEY = "error";
+    static final String MESSAGE_ERREUR_INTERNE =
+            "Erreur interne du serveur : le détail est dans les logs du backend.";
 
     @ExceptionHandler(NoSuchElementException.class)
     public ResponseEntity<Map<String, String>> handleNotFound(NoSuchElementException e, WebRequest request) {
@@ -131,9 +133,11 @@ public class GlobalExceptionHandler {
     public ResponseEntity<Map<String, String>> handleGeneric(Exception e, WebRequest request) {
         // Stacktrace complete cote serveur : c'est ce qu'il faut regarder
         // dans la console/les logs du backend pour diagnostiquer une 500.
+        // Message generique cote client : le message brut d'une exception
+        // inattendue peut contenir du SQL, des noms de tables ou de classes.
         log.error("500 sur {} : {}", requestPath(request), e.getMessage(), e);
         return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
-                .body(Map.of(ERROR_KEY, "Erreur interne : " + messageOr(e, e.getClass().getSimpleName())));
+                .body(Map.of(ERROR_KEY, MESSAGE_ERREUR_INTERNE));
     }
 
     /**

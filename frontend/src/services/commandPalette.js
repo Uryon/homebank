@@ -25,7 +25,7 @@ export const PAGE_COMMANDS = [
 ]
 
 export const ACTION_COMMANDS = [
-  { id: 'action-new-transaction', group: 'Actions', label: 'Nouvelle transaction', hint: 'N', icon: 'plus', to: { path: '/transactions', query: { new: '1' } }, keywords: 'ajouter creer depense revenu' },
+  { id: 'action-new-transaction', group: 'Actions', label: 'Nouvelle transaction', hint: 'N', icon: 'plus', to: routeAction('/transactions', 'new-transaction'), keywords: 'ajouter creer depense revenu' },
   { id: 'action-uncategorized', group: 'Actions', label: 'Transactions sans catégorie', icon: 'filter', to: { path: '/transactions', query: { uncategorized: '1' } }, keywords: 'categoriser trier' },
   { id: 'action-pending', group: 'Actions', label: 'Transactions à traiter', icon: 'check', to: { path: '/transactions', query: { pending: '1' } }, keywords: 'valider rapprochement non validees import' },
   { id: 'action-new-account', group: 'Actions', label: 'Nouveau compte', icon: 'accounts', to: routeAction('/accounts', 'new-account'), keywords: 'ajouter creer banque livret' },
@@ -33,7 +33,7 @@ export const ACTION_COMMANDS = [
   { id: 'action-new-category', group: 'Actions', label: 'Nouvelle catégorie', icon: 'categories', to: routeAction('/categories', 'new-category'), keywords: 'ajouter creer' },
   { id: 'action-new-payee', group: 'Actions', label: 'Nouveau tiers', icon: 'payees', to: routeAction('/payees', 'new-payee'), keywords: 'ajouter creer beneficiaire commercant' },
   { id: 'action-new-loan', group: 'Actions', label: 'Nouveau prêt', icon: 'loans', to: routeAction('/loans', 'new-loan'), keywords: 'ajouter creer emprunt credit' },
-  { id: 'action-export-csv', group: 'Actions', label: 'Exporter les transactions en CSV', icon: 'transactions', to: { path: '/transactions', query: { export: 'csv' } }, keywords: 'telecharger sauvegarde homebank excel tableur' },
+  { id: 'action-export-csv', group: 'Actions', label: 'Exporter les transactions en CSV', icon: 'transactions', to: routeAction('/transactions', 'export-csv'), keywords: 'telecharger sauvegarde homebank excel tableur' },
   { id: 'action-backup', group: 'Actions', label: 'Télécharger une sauvegarde des données', icon: 'archive', to: routeAction('/import', 'backup'), keywords: 'sauvegarder exporter json restaurer securite' },
   { id: 'action-shortcuts', group: 'Actions', label: 'Raccourcis clavier', hint: '?', icon: 'help', action: 'shortcuts', keywords: 'aide clavier touches' },
   { id: 'action-theme-light', group: 'Actions', label: 'Thème clair', icon: 'sun', action: 'theme:light', keywords: 'apparence mode jour' },
@@ -111,9 +111,22 @@ export function filterIndex(index, query, limit) {
 export function highlightSegments(label, query) {
   const words = normalizeSearch(query).split(/\s+/).filter(Boolean)
   if (!label || !words.length) return [{ text: label || '', match: false }]
+  const marked = markedCharacters(label, words)
 
-  // Version normalisée du libellé + position d'origine de chaque caractère
-  // normalisé (un caractère d'origine peut en produire plusieurs).
+  const segments = []
+  for (let i = 0; i < label.length; i++) {
+    const last = segments.at(-1)
+    if (last && last.match === marked[i]) last.text += label[i]
+    else segments.push({ text: label[i], match: marked[i] })
+  }
+  return segments
+}
+
+/**
+ * Version normalisée du libellé + position d'origine de chaque caractère
+ * normalisé (un caractère d'origine peut en produire plusieurs).
+ */
+function normalizedWithOrigins(label) {
   let normalized = ''
   const origins = []
   for (let i = 0; i < label.length; i++) {
@@ -123,7 +136,12 @@ export function highlightSegments(label, query) {
       origins.push(i)
     }
   }
+  return { normalized, origins }
+}
 
+/** Pour chaque caractère du libellé : fait-il partie d'une occurrence d'un des mots ? */
+function markedCharacters(label, words) {
+  const { normalized, origins } = normalizedWithOrigins(label)
   const marked = new Array(label.length).fill(false)
   for (const word of words) {
     let from = normalized.indexOf(word)
@@ -132,14 +150,7 @@ export function highlightSegments(label, query) {
       from = normalized.indexOf(word, from + word.length)
     }
   }
-
-  const segments = []
-  for (let i = 0; i < label.length; i++) {
-    const last = segments[segments.length - 1]
-    if (last && last.match === marked[i]) last.text += label[i]
-    else segments.push({ text: label[i], match: marked[i] })
-  }
-  return segments
+  return marked
 }
 
 /** Commande « Rechercher dans les transactions » proposée dès qu'un texte est saisi. */

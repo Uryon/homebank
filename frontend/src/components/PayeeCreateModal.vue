@@ -1,6 +1,6 @@
 <template>
-  <div class="modal-overlay" @click.self="emit('cancel')">
-    <div v-dialog="() => emit('cancel')" class="modal" role="dialog" aria-modal="true">
+  <dialog v-dialog="() => emit('cancel')" class="modal-overlay" @click.self="emit('cancel')">
+    <div class="modal">
       <h2>Nouveau tiers</h2>
       <div class="form-grid">
         <div class="form-field span-2">
@@ -36,10 +36,10 @@
       </div>
       <div class="modal-actions">
         <button class="btn secondary" @click="emit('cancel')">Annuler</button>
-        <button class="btn" @click="submit">Enregistrer</button>
+        <button class="btn" :disabled="saving" @click="submit">{{ saving ? 'Enregistrement…' : 'Enregistrer' }}</button>
       </div>
     </div>
-  </div>
+  </dialog>
 </template>
 
 <script setup>
@@ -52,14 +52,21 @@ import AmountInput from './AmountInput.vue'
 import CategoryAutocomplete from './CategoryAutocomplete.vue'
 import FieldError from './FieldError.vue'
 import { useFieldErrors } from '../services/fieldErrors'
+import { isString, noPayload } from '../services/emitValidators'
 
 const props = defineProps({
   /** Valeurs de départ (ex : nom et motif pré-remplis depuis un lien), champs absents vides. */
   initial: { type: Object, default: () => ({}) },
   /** Catégories à plat (voir flattenCategories), proposées par l'autocomplétion. */
-  categories: { type: Array, required: true }
+  categories: { type: Array, required: true },
+  /** Enregistrement en cours : bouton désactivé, un double clic ne crée rien deux fois. */
+  saving: { type: Boolean, default: false }
 })
-const emit = defineEmits(['save', 'cancel'])
+const emit = defineEmits({
+  /** Tiers à créer : copie du formulaire { name, pattern, amount, categoryId }. */
+  save: (payee) => isString(payee?.name),
+  cancel: noPayload
+})
 
 const form = ref({ name: '', pattern: '', amount: null, categoryId: null, ...props.initial })
 const { errors, check, clear, invalidAttrs } = useFieldErrors({ name: 'new-payee-name', pattern: 'new-payee-pattern' })

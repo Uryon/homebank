@@ -88,24 +88,10 @@ public class ServiceAnalyseMensuelle {
         // mois (jamais sur la fenetre affichee ci-dessus, qui peut ne plus
         // contenir aucun mois reel en naviguant loin dans le futur — d'ou des
         // montants a 0 sans cette fenetre de reference fixe, voir
-        // categoryForecastAverages). Complete aussi rows avec une ligne
-        // vierge pour une categorie qui a de l'activite sur ces 12 vrais
-        // mois mais AUCUNE transaction dans la fenetre affichee (sinon elle
-        // n'apparaitrait pas du tout dans le tableau en naviguant loin dans
-        // le futur, alors qu'elle a un previsionnel a montrer).
+        // categoryForecastAverages).
         CategoryForecast forecast = categoryForecastAverages(accountId, currentMonthStart);
-        for (String key : forecast.averages().keySet()) {
-            if (key.equals(totalKey(INCOME)) || key.equals(totalKey(EXPENSE)) || rows.containsKey(key)) continue;
-            String[] parts = key.split("\\|", 2);
-            Categorie category = forecast.categoriesByKey().get(parts[0]);
-            rows.put(key, LigneEnConstruction.pourCategorie(key, category, parts[1], months));
-        }
-        // Categorie active l'an dernier mais plus du tout cette annee : ligne
-        // vierge, pour que sa disparition se voie dans la comparaison et que
-        // les totaux precedents des lignes retombent sur celui du total.
-        for (LigneEnConstruction previousRow : previousRows.values()) {
-            rows.computeIfAbsent(previousRow.key, key -> previousRow.viergeSur(months));
-        }
+        addForecastOnlyRows(rows, forecast, months);
+        addRowsActiveOnlyLastYear(rows, previousRows, months);
 
         // Total precedent d'une ligne, mois futurs completes par le meme
         // previsionnel que la fenetre affichee (fenetre precedente elle aussi
@@ -132,12 +118,43 @@ public class ServiceAnalyseMensuelle {
         // le previsionnel sur les mois futurs au lieu de zeros.
         List<ResumeMoisAnalyseDTO> monthlySummary = buildMonthlySummary(months, incomeTotal.values(), expenseTotal.values());
         List<ResumeMoisAnalyseDTO> previousSummary = buildMonthlySummary(previousMonths, previousIncome, previousExpenses);
-        LocalDate historyStart = accountId != null
+        return new AnalyseMensuelleDTO(from, to, months, incomeRows, incomeTotal, expenseRows, expenseTotal, monthlySummary,
+                previousFrom, previousTo, historyStart(accountId), previousSummary);
+    }
+
+    /**
+     * Ligne vierge pour une categorie qui a de l'activite sur les 12 vrais
+     * derniers mois (fenetre du previsionnel) mais AUCUNE transaction dans la
+     * fenetre affichee : sinon elle n'apparaitrait pas du tout dans le tableau
+     * en naviguant loin dans le futur, alors qu'elle a un previsionnel a montrer.
+     */
+    private static void addForecastOnlyRows(Map<String, LigneEnConstruction> rows, CategoryForecast forecast,
+                                            List<MoisAnalyseDTO> months) {
+        for (String key : forecast.averages().keySet()) {
+            if (key.equals(totalKey(INCOME)) || key.equals(totalKey(EXPENSE)) || rows.containsKey(key)) continue;
+            String[] parts = key.split("\\|", 2);
+            Categorie category = forecast.categoriesByKey().get(parts[0]);
+            rows.put(key, LigneEnConstruction.pourCategorie(key, category, parts[1], months));
+        }
+    }
+
+    /**
+     * Categorie active l'an dernier mais plus du tout cette annee : ligne
+     * vierge, pour que sa disparition se voie dans la comparaison et que les
+     * totaux precedents des lignes retombent sur celui du total.
+     */
+    private static void addRowsActiveOnlyLastYear(Map<String, LigneEnConstruction> rows,
+                                                  Map<String, LigneEnConstruction> previousRows, List<MoisAnalyseDTO> months) {
+        for (LigneEnConstruction previousRow : previousRows.values()) {
+            rows.computeIfAbsent(previousRow.key, key -> previousRow.viergeSur(months));
+        }
+    }
+
+    /** Date de la plus ancienne transaction (du compte, ou de tous les comptes) : historique incomplet sur l'annee precedente. */
+    private LocalDate historyStart(Long accountId) {
+        return accountId != null
                 ? transactionRepository.findEarliestDateByAccountId(accountId)
                 : transactionRepository.findEarliestDate();
-
-        return new AnalyseMensuelleDTO(from, to, months, incomeRows, incomeTotal, expenseRows, expenseTotal, monthlySummary,
-                previousFrom, previousTo, historyStart, previousSummary);
     }
 
     /**
@@ -390,7 +407,7 @@ public class ServiceAnalyseMensuelle {
             }
         }
 
-        BigDecimal total = values.values().stream().reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal total = sum(values.values());
         BigDecimal average = values.isEmpty()
                 ? BigDecimal.ZERO
                 : total.divide(BigDecimal.valueOf(values.size()), 2, RoundingMode.HALF_UP);

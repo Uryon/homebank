@@ -135,6 +135,10 @@ public interface DepotTransaction extends JpaRepository<Transaction, Long> {
     @Query("select coalesce(sum(t.amount), 0) from Transaction t where t.account.id = :accountId and t.date <= :asOf")
     BigDecimal sumAmountByAccountIdAsOf(@Param("accountId") Long accountId, @Param("asOf") LocalDate asOf);
 
+    /** Somme des montants survenus jusqu'a `asOf`, tous comptes confondus, en une seule requete (voir ServiceRapport#balanceAsOf). */
+    @Query("select coalesce(sum(t.amount), 0) from Transaction t where t.date <= :asOf")
+    BigDecimal sumAmountAsOf(@Param("asOf") LocalDate asOf);
+
     /**
      * Transactions en attente d'un compte jusqu'a `asOf` inclus, jumelle de
      * virement chargee (fetch join) pour pouvoir la valider avec (voir

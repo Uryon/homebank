@@ -1,10 +1,10 @@
 package com.homebank;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.ActiveProfiles;
@@ -73,7 +73,8 @@ class EcransIntegrationTest {
         assertThat(ajustement.path("amount").decimalValue()).isEqualByComparingTo("30.00");
         assertThat(ajustement.path("balanceAdjustment").asBoolean()).isTrue();
 
-        ok(post("/api/accounts/" + id + "/reconciliation/validate").param("date", today), null);
+        JsonNode validation = ok(post("/api/accounts/" + id + "/reconciliation/validate").param("date", today), null);
+        assertThat(validation.path("validatedIds").size()).isEqualTo(validation.path("validatedCount").asInt());
         assertThat(ok(get("/api/accounts/balances"), null).path(String.valueOf(id)).decimalValue()).isEqualByComparingTo("130.00");
 
         // Un compte qui porte des opérations ne se supprime pas : il s'archive.
@@ -154,7 +155,7 @@ class EcransIntegrationTest {
                 """).path("notes").asText()).isEqualTo("voiture");
 
         call(delete("/api/loans/" + id), null, status().isNoContent());
-        assertThat(ok(get("/api/loans"), null).findValuesAsText("name")).doesNotContain("Prêt écran renommé");
+        assertThat(ok(get("/api/loans"), null).findValuesAsString("name")).doesNotContain("Prêt écran renommé");
     }
 
     @Test
@@ -194,6 +195,8 @@ class EcransIntegrationTest {
 
         assertThat(ok(post("/api/transactions/undo-creation"), "[" + restauree + "]").path("deleted").asInt()).isEqualTo(1);
         assertThat(ok(post("/api/transactions/validate-all").param("accountId", "1"), null).has("validated")).isTrue();
-        assertThat(ok(delete("/api/transactions/pending").param("accountId", "2"), null).has("deleted")).isTrue();
+        JsonNode enAttente = ok(delete("/api/transactions/pending").param("accountId", "2"), null);
+        assertThat(enAttente.path("deletedIds").isArray()).isTrue();
+        assertThat(enAttente.path("deleted").asInt()).isEqualTo(enAttente.path("deletedIds").size());
     }
 }

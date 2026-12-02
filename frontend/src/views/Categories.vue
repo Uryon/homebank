@@ -62,19 +62,7 @@
               @drop="onRootDrop($event, root)"
             >
               <template v-if="editingId === root.id">
-                <CategoryInlineEditor
-                  ref="firstEditField"
-                  :form="editForm"
-                  :is-child="false"
-                  :roots="roots"
-                  :root-type-by-id="rootTypeById"
-                  :name-error="editErrors.name"
-                  :name-attrs="editInvalidAttrs('name')"
-                  @update-field="updateEditField"
-                  @name-input="clearEditError('name')"
-                  @confirm="confirmEdit"
-                  @cancel="cancelEdit"
-                />
+                <CategoryInlineEditor ref="firstEditField" v-bind="inlineEditorProps" :is-child="false" v-on="inlineEditorEvents" />
               </template>
               <template v-else>
                 <div class="cat-row-main">
@@ -84,13 +72,7 @@
                   <span v-if="root.type === 'BOTH'" class="badge" :style="typeBadgeStyle(root.type)">{{ typeLabel(root.type) }}</span>
                   <span v-if="root.annualized" class="badge badge-annual" :title="ANNUAL_BADGE_TITLE">Annuelle</span>
                 </div>
-                <div class="cat-actions hover-actions" @click.stop>
-                  <RouterLink class="icon-btn" :to="transactionsLinkFor(root.id)" title="Voir les transactions de cette catégorie" aria-label="Voir les transactions de cette catégorie"><Icon name="transactions" /></RouterLink>
-                  <button class="icon-btn" title="Ajouter une sous-catégorie" aria-label="Ajouter une sous-catégorie" @click="openCreate(root)"><Icon name="plus" /></button>
-                  <button class="icon-btn" :class="{ on: root.annualized }" :aria-pressed="!!root.annualized" :title="annualToggleTitle(root)" aria-label="Catégorie annuelle" @click="toggleAnnualized(root)"><Icon name="calendar" /></button>
-                  <button class="icon-btn" title="Masquer cette catégorie" aria-label="Masquer cette catégorie" @click="toggleHidden(root)"><Icon name="eyeOff" /></button>
-                  <button class="icon-btn danger" title="Supprimer cette catégorie" aria-label="Supprimer cette catégorie" @click="remove(root)"><Icon name="trash" /></button>
-                </div>
+                <CategoryRowActions :category="root" :transactions-link="transactionsLinkFor(root.id)" can-add-child v-on="rowActionEvents" />
               </template>
             </div>
 
@@ -111,19 +93,7 @@
               @dragend="onDragEnd"
             >
               <template v-if="editingId === child.id">
-                <CategoryInlineEditor
-                  ref="firstEditField"
-                  :form="editForm"
-                  :is-child="true"
-                  :roots="roots"
-                  :root-type-by-id="rootTypeById"
-                  :name-error="editErrors.name"
-                  :name-attrs="editInvalidAttrs('name')"
-                  @update-field="updateEditField"
-                  @name-input="clearEditError('name')"
-                  @confirm="confirmEdit"
-                  @cancel="cancelEdit"
-                />
+                <CategoryInlineEditor ref="firstEditField" v-bind="inlineEditorProps" :is-child="true" v-on="inlineEditorEvents" />
               </template>
               <template v-else>
                 <div class="cat-row-main cat-row-main-child">
@@ -131,12 +101,7 @@
                   <span>{{ iconPrefix(child.icon) }}{{ child.name }}</span>
                   <span v-if="child.annualized" class="badge badge-annual" :title="ANNUAL_BADGE_TITLE">Annuelle</span>
                 </div>
-                <div class="cat-actions hover-actions" @click.stop>
-                  <RouterLink class="icon-btn" :to="transactionsLinkFor(child.id)" title="Voir les transactions de cette catégorie" aria-label="Voir les transactions de cette catégorie"><Icon name="transactions" /></RouterLink>
-                  <button class="icon-btn" :class="{ on: child.annualized }" :aria-pressed="!!child.annualized" :title="annualToggleTitle(child)" aria-label="Catégorie annuelle" @click="toggleAnnualized(child)"><Icon name="calendar" /></button>
-                  <button class="icon-btn" title="Masquer cette catégorie" aria-label="Masquer cette catégorie" @click="toggleHidden(child)"><Icon name="eyeOff" /></button>
-                  <button class="icon-btn danger" title="Supprimer cette catégorie" aria-label="Supprimer cette catégorie" @click="remove(child)"><Icon name="trash" /></button>
-                </div>
+                <CategoryRowActions :category="child" :transactions-link="transactionsLinkFor(child.id)" v-on="rowActionEvents" />
               </template>
             </div>
           </div>
@@ -145,8 +110,8 @@
       </div>
     </div>
     <div v-else class="empty-state">
-      <span>{{ searchQuery.trim() ? 'Aucune catégorie ne correspond à cette recherche.' : 'Aucune catégorie. Créez-en une pour classer vos transactions.' }}</span>
-      <button v-if="searchQuery.trim()" type="button" class="btn secondary" @click="searchQuery = ''">Effacer la recherche</button>
+      <span>{{ emptyListMessage }}</span>
+      <button v-if="hasSearch" type="button" class="btn secondary" @click="searchQuery = ''">Effacer la recherche</button>
     </div>
 
     <!-- Catégories masquées : encart à part sous les colonnes Dépenses/Revenus -->
@@ -168,32 +133,15 @@
         @keydown.esc="cancelEdit"
       >
         <template v-if="editingId === item.id">
-          <CategoryInlineEditor
-            ref="firstEditField"
-            :form="editForm"
-            :is-child="!!item.parentId"
-            :roots="roots"
-            :root-type-by-id="rootTypeById"
-            :name-error="editErrors.name"
-            :name-attrs="editInvalidAttrs('name')"
-            @update-field="updateEditField"
-            @name-input="clearEditError('name')"
-            @confirm="confirmEdit"
-            @cancel="cancelEdit"
-          />
+          <CategoryInlineEditor ref="firstEditField" v-bind="inlineEditorProps" :is-child="!!item.parentId" v-on="inlineEditorEvents" />
         </template>
         <template v-else>
           <div class="cat-row-main cat-hidden">
             <span>{{ categoryFullLabel(item) }}</span>
-            <span class="badge" :style="typeBadgeStyle(item.type)">{{ typeLabel(item.type) }}</span>
+            <span class="badge badge-muted">{{ typeLabel(item.type) }}</span>
             <span v-if="item.annualized" class="badge badge-annual" :title="ANNUAL_BADGE_TITLE">Annuelle</span>
           </div>
-          <div class="cat-actions hover-actions" @click.stop>
-            <RouterLink class="icon-btn" :to="transactionsLinkFor(item.id)" title="Voir les transactions de cette catégorie" aria-label="Voir les transactions de cette catégorie"><Icon name="transactions" /></RouterLink>
-            <button class="icon-btn" :class="{ on: item.annualized }" :aria-pressed="!!item.annualized" :title="annualToggleTitle(item)" aria-label="Catégorie annuelle" @click="toggleAnnualized(item)"><Icon name="calendar" /></button>
-            <button class="icon-btn" title="Réafficher cette catégorie" aria-label="Réafficher cette catégorie" @click="toggleHidden(item)"><Icon name="eye" /></button>
-            <button class="icon-btn danger" title="Supprimer cette catégorie" aria-label="Supprimer cette catégorie" @click="remove(item)"><Icon name="trash" /></button>
-          </div>
+          <CategoryRowActions :category="item" :transactions-link="transactionsLinkFor(item.id)" v-on="rowActionEvents" />
         </template>
       </div>
     </div>
@@ -203,6 +151,7 @@
       :roots="roots"
       :root-type-by-id="rootTypeById"
       :initial-parent-id="newCategoryParentId"
+      :saving="creatingCategory"
       @save="save"
       @cancel="newCategoryParentId = undefined"
     />
@@ -228,7 +177,7 @@
       description="Toutes les sous-catégories sélectionnées seront déplacées sous la catégorie choisie ci-dessous. Leur type (dépense/revenu) s'aligne automatiquement sur celui de la nouvelle catégorie parente."
       target-label="Nouvelle catégorie parente"
       :items="roots"
-      :option-label="r => iconPrefix(r.icon) + r.name"
+      :option-label="rootOptionLabel"
       v-model="reparentTargetId"
       :confirming="reparenting"
       confirm-label="Changer la catégorie parente"
@@ -243,19 +192,20 @@
 
 <script setup>
 import { notify, askConfirm } from '../services/feedback'
-import { ref, onMounted, computed, nextTick } from 'vue'
+import { ref, onMounted, computed } from 'vue'
 import { useRouteActions } from '../services/routeActions'
 import { CategoriesAPI } from '../services/api'
 import { snapshotCategoryState } from '../services/categoryRestore'
 import { dataStore } from '../services/dataStore'
 import { parseSearchTerms } from '../services/search'
-import { alertApiError } from '../services/errors'
+import { alertApiError, refreshAfterSavedAction } from '../services/errors'
 import { categoryIconPrefix as iconPrefix, categoryTypeLabel as typeLabel, childrenByRootId, flattenCategories, transactionSearchForCategory } from '../services/categories'
-import { handleRowEnter, restoreFocusToRow } from '../services/rowKeyboard'
+import { useInlineRowEdit } from '../services/inlineRowEdit'
 import MergeModal from '../components/MergeModal.vue'
 import CategoryCreateModal from '../components/CategoryCreateModal.vue'
 import Icon from '../components/Icon.vue'
 import CategoryInlineEditor from '../components/CategoryInlineEditor.vue'
+import CategoryRowActions from '../components/CategoryRowActions.vue'
 import { useFieldErrors } from '../services/fieldErrors'
 import { useLastAction } from '../services/lastAction'
 import { useIdSelection } from '../services/selection'
@@ -274,9 +224,18 @@ const searchQuery = ref('')
 /** Fenêtre « Nouvelle catégorie » (CategoryCreateModal.vue) : parente pré-choisie (null = racine), undefined fenêtre fermée. */
 const newCategoryParentId = ref(undefined)
 
-const editingId = ref(null)
-const editForm = ref(null)
-const firstEditField = ref(null)
+/** Édition en ligne (mécanique commune, voir services/inlineRowEdit.js ; enregistrement : saveCategoryEdit). */
+const { editingId, editForm, firstEditField, focusFirstField, startEdit, cancelEdit, confirmEdit, onRowEnter } = useInlineRowEdit({
+  rowSelector: id => `.cat-row[data-category-id="${id}"]`,
+  formFrom: category => ({
+    name: category.name,
+    parentId: category.parentId ?? null,
+    type: category.type,
+    icon: category.icon || ''
+  }),
+  onStart: () => clearEditError(),
+  submit: saveCategoryEdit
+})
 
 const { selectedIds, selectedIdSet, allSelectedIn, toggleAllIn, keepExisting, clearSelection } = useIdSelection()
 
@@ -379,11 +338,15 @@ const categoryColumns = computed(() => [
 
 const ANNUAL_BADGE_TITLE = 'Les transactions de cette catégorie sont lissées sur 12 mois dans les rapports'
 
-/** Infobulle du bouton « catégorie annuelle », selon son état actuel. */
-function annualToggleTitle(category) {
-  return category.annualized
-    ? 'Catégorie annuelle : lissée sur 12 mois dans les rapports (cliquer pour désactiver)'
-    : 'Lisser sur 12 mois dans les rapports (ex : taxe foncière, assurance annuelle)'
+const hasSearch = computed(() => searchQuery.value.trim() !== '')
+
+const emptyListMessage = computed(() => (hasSearch.value
+  ? 'Aucune catégorie ne correspond à cette recherche.'
+  : 'Aucune catégorie. Créez-en une pour classer vos transactions.'))
+
+/** Libellé d'une racine dans la fenêtre « Changer la catégorie parente ». */
+function rootOptionLabel(root) {
+  return iconPrefix(root.icon) + root.name
 }
 
 // Index Map (id racine -> type), pour resoudre le type herite d'une
@@ -410,7 +373,7 @@ function categoryFullLabel(category) {
  * côté backend par l'action (tiers, transactions), rechargées en parallèle.
  */
 async function load(...also) {
-  await Promise.all([dataStore.refreshCategories(), ...also.map(refresh => refresh())])
+  await refreshAfterSavedAction(() => Promise.all([dataStore.refreshCategories(), ...also.map(refresh => refresh())]))
   keepExisting(categories.value.map(c => c.id))
 }
 
@@ -418,8 +381,13 @@ function openCreate(parent) {
   newCategoryParentId.value = parent?.id ?? null
 }
 
+/** Création en cours (voir CategoryCreateModal.vue) : un double clic n'envoie qu'une création. */
+const creatingCategory = ref(false)
+
 /** Enregistre la catégorie saisie dans CategoryCreateModal.vue (nom déjà contrôlé). */
 async function save(payload) {
+  if (creatingCategory.value) return
+  creatingCategory.value = true
   try {
     await CategoriesAPI.create(payload)
     notify('Catégorie créée.', 'success')
@@ -427,6 +395,8 @@ async function save(payload) {
     await load()
   } catch (e) {
     alertApiError('Erreur lors de la création de la catégorie', e)
+  } finally {
+    creatingCategory.value = false
   }
 }
 
@@ -476,13 +446,35 @@ async function remove(category) {
  * des suggestions d'autocomplete (transactions, tiers) mais reste visible
  * ici et sur les transactions/tiers qui l'utilisent déjà.
  */
-async function toggleHidden(category) {
+function toggleHidden(category) {
+  return runToggle(category, CategoriesAPI.toggleHidden, {
+    done: category.hidden ? 'Catégorie réaffichée' : 'Catégorie masquée',
+    error: 'Erreur lors du changement de visibilité'
+  })
+}
+
+/** Catégorie dont une bascule (masquage, lissage) est en cours : un double clic la refaisait aussitôt. */
+let togglingId = null
+
+/**
+ * Bascule (masquage, lissage annuel) d'une catégorie, annulable comme les
+ * autres actions de la page : rebasculer suffit à revenir en arrière.
+ */
+async function runToggle(category, toggle, { done, error }) {
+  if (togglingId === category.id) return
+  togglingId = category.id
   try {
-    await CategoriesAPI.toggleHidden(category.id)
+    await toggle(category.id)
     await load()
-    notify(category.hidden ? 'Catégorie réaffichée.' : 'Catégorie masquée.', 'success')
+    notify(done + '.', 'success')
+    setLastAction(done, async () => {
+      await toggle(category.id)
+      await load()
+    })
   } catch (e) {
-    alertApiError('Erreur lors du changement de visibilité', e)
+    alertApiError(error, e)
+  } finally {
+    togglingId = null
   }
 }
 
@@ -492,14 +484,19 @@ async function toggleHidden(category) {
  * rapports du tableau de bord (voir AttributionTransactions#attributedTransactions),
  * sans avoir a le cocher transaction par transaction.
  */
-async function toggleAnnualized(category) {
-  try {
-    await CategoriesAPI.toggleAnnualized(category.id)
-    await load()
-    notify(category.annualized ? 'Lissage annuel désactivé.' : 'Lissage annuel activé.', 'success')
-  } catch (e) {
-    alertApiError('Erreur lors du changement du lissage annuel', e)
-  }
+function toggleAnnualized(category) {
+  return runToggle(category, CategoriesAPI.toggleAnnualized, {
+    done: category.annualized ? 'Lissage annuel désactivé' : 'Lissage annuel activé',
+    error: 'Erreur lors du changement du lissage annuel'
+  })
+}
+
+/** Boutons d'action des lignes (voir CategoryRowActions.vue). */
+const rowActionEvents = {
+  'add-child': openCreate,
+  'toggle-annualized': toggleAnnualized,
+  'toggle-hidden': toggleHidden,
+  remove
 }
 
 /* --- Édition inline --- */
@@ -514,18 +511,21 @@ const {
   check: checkEdit,
   clear: clearEditError,
   invalidAttrs: editInvalidAttrs
-} = useFieldErrors({ name: 'category-edit-name' }, { focus: () => firstEditField.value?.[0]?.focus?.() })
+} = useFieldErrors({ name: 'category-edit-name' }, { focus: focusFirstField })
 
-function startEdit(category) {
-  clearEditError()
-  editingId.value = category.id
-  editForm.value = {
-    name: category.name,
-    parentId: category.parentId ?? null,
-    type: category.type,
-    icon: category.icon || ''
-  }
-  nextTick(() => firstEditField.value?.[0]?.focus?.())
+/** Props et événements communs aux trois emplacements de l'édition en ligne (racine, sous-catégorie, encart des masquées). */
+const inlineEditorProps = computed(() => ({
+  form: editForm.value,
+  roots: roots.value,
+  rootTypeById: rootTypeById.value,
+  nameError: editErrors.name,
+  nameAttrs: editInvalidAttrs('name')
+}))
+const inlineEditorEvents = {
+  'update-field': updateEditField,
+  'name-input': () => clearEditError('name'),
+  confirm: confirmEdit,
+  cancel: cancelEdit
 }
 
 /** Saisie d'un champ de l'édition en ligne (voir CategoryInlineEditor.vue). */
@@ -533,60 +533,34 @@ function updateEditField(key, value) {
   if (editForm.value) editForm.value[key] = value
 }
 
-function cancelEdit() {
-  const id = editingId.value
-  editingId.value = null
-  editForm.value = null
-  restoreRowFocus(id)
-}
-
-/** Entrée sur une ligne : ouvre l'édition, ou enregistre si elle est déjà en édition (voir services/rowKeyboard.js). */
-function onRowEnter(event, category) {
-  handleRowEnter(event, {
-    isEditing: editingId.value === category.id,
-    confirm: confirmEdit,
-    startEdit: () => startEdit(category)
-  })
-}
-
-function restoreRowFocus(id) {
-  if (id != null) restoreFocusToRow(`.cat-row[data-category-id="${id}"]`)
-}
-
-async function confirmEdit() {
-  if (!editingId.value || !editForm.value) return
-  if (!checkEdit({ name: editForm.value.name.trim() ? '' : 'Saisissez le nom de la catégorie.' })) return
+/** Enregistre la ligne éditée ; false garde l'édition ouverte (voir useInlineRowEdit). */
+async function saveCategoryEdit(id, form) {
+  if (!checkEdit({ name: form.name.trim() ? '' : 'Saisissez le nom de la catégorie.' })) return false
   const payload = {
-    name: editForm.value.name,
-    type: editForm.value.type,
-    parentId: editForm.value.parentId,
-    icon: editForm.value.icon || null
+    name: form.name,
+    type: form.type,
+    parentId: form.parentId,
+    icon: form.icon || null
   }
-  const id = editingId.value
-  const before = categories.value.find(c => c.id === id)
+  const before = categoryById.value.get(id)
   const previous = before && { name: before.name, type: before.type, parentId: before.parentId, icon: before.icon || null }
-  // editingId/editForm ne sont effaces qu'apres le succes de l'appel :
-  // sinon, un echec (validation, reseau) fermait silencieusement l'edition
-  // sans rien enregistrer ni l'expliquer a l'utilisateur, qui devait tout
-  // retaper sans savoir pourquoi.
   try {
     await CategoriesAPI.update(id, payload)
     notify('Catégorie modifiée.', 'success')
   } catch (e) {
     alertApiError('Erreur lors de la modification', e)
-    return
+    return false
   }
-  editingId.value = null
-  editForm.value = null
-  restoreRowFocus(id)
-  await load()
-  if (previous) {
-    // Le type d'origine est réappliqué à toute la descendance (voir
-    // ServiceCategorie#update) : elle partageait déjà ce type avant.
-    setLastAction('Catégorie modifiée', async () => {
-      await CategoriesAPI.update(id, previous)
-      await load()
-    })
+  return async () => {
+    await load()
+    if (previous) {
+      // Le type d'origine est réappliqué à toute la descendance (voir
+      // ServiceCategorie#update) : elle partageait déjà ce type avant.
+      setLastAction('Catégorie modifiée', async () => {
+        await CategoriesAPI.update(id, previous)
+        await load()
+      })
+    }
   }
 }
 
@@ -616,7 +590,6 @@ useRouteActions({ 'new-category': () => openCreate() })
 /* Retrait des sous-catégories : même spécificité que la règle ci-dessus, sinon son padding l'annulait. */
 .categories-page .cat-row-child { padding-left: 32px; }
 /* Ligne atteinte au clavier (Tab) : cadre visible, et ses actions apparaissent (voir .hover-actions dans style.css). */
-.categories-page .cat-row { cursor: pointer; }
 .categories-page .cat-row:focus-visible { outline: 2px solid var(--azure); outline-offset: -2px; border-radius: var(--radius-sm); }
 .categories-page .cat-row:has(input[type="checkbox"]:checked) { background: var(--azure-dim); }
 .categories-page .hidden-categories-card { border: 1px solid var(--line); }
@@ -640,7 +613,6 @@ useRouteActions({ 'new-category': () => openCreate() })
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 14px;
   font-weight: 650;
   text-transform: none;
   color: var(--text-muted);
@@ -668,29 +640,13 @@ useRouteActions({ 'new-category': () => openCreate() })
   flex-wrap: wrap;
   row-gap: 6px;
   cursor: pointer;
+  border-bottom: 1px solid var(--line);
 }
 
-/* Boutons d'action d'une ligne (categorie/sous-categorie) : en flex-wrap
-   plutot que de laisser les <button> deborder en incrementant .cat-row en
-   hauteur de facon desordonnee (constate avec 4 boutons sur une ligne de
-   categorie racine, voir "Marquer annuelle" ajoute recemment) — s'ils ne
-   tiennent pas sur une ligne, ils repassent proprement a la ligne, alignes
-   a droite. */
-.cat-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  justify-content: flex-end;
-}
 .cat-row-editing {
   cursor: default;
   background: var(--ink-800);
   box-shadow: inset 3px 0 0 var(--azure);
-  padding: 6px 8px;
-}
-.cat-row:has(input[type="checkbox"]:checked) {
-  background: var(--azure-dim);
-  border-radius: var(--radius-sm);
 }
 .cat-row[draggable="true"] {
   cursor: grab;
@@ -703,11 +659,16 @@ useRouteActions({ 'new-category': () => openCreate() })
   box-shadow: inset 0 0 0 2px var(--azure);
   border-radius: var(--radius-sm);
 }
+/* Catégorie masquée atténuée par la couleur (--text-faint, ≥ 4,5:1), pas par
+   l'opacité : à 0,55 son nom tombait à 3,9:1 et son badge de type à 2,3:1. */
 .cat-hidden {
-  opacity: 0.55;
+  color: var(--text-faint);
+}
+.badge-muted {
+  color: var(--text-faint);
+  background: var(--ink-800);
 }
 .cat-root-group { margin-bottom: 18px; }
-.cat-row { border-bottom: 1px solid var(--line); }
 /* Contenu d'une ligne hors édition : case, nom, badges. */
 .cat-row-main {
   display: flex;

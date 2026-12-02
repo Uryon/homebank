@@ -53,12 +53,13 @@
  *
  * Contrairement a CategoryAutocomplete, le tiers reste un champ libre : le
  * texte tape est TOUJOURS la valeur (un nouveau tiers peut etre cree a la
- * volee, resolu cote backend, voir PayeeService#resolveOrCreate). Le
+ * volee, resolu cote backend, voir ServiceTiers#resolveOrCreate). Le
  * dropdown n'est qu'une suggestion parmi les tiers deja connus.
  */
 import { ref, computed, watch } from 'vue'
-import { normalizeSearch } from '../services/search'
+import { matchPayeeSuggestions, payeeSuggestionIndex } from '../services/payee'
 import { pluralize } from '../services/format'
+import { isString } from '../services/emitValidators'
 
 const props = defineProps({
   modelValue: { type: String, default: '' },
@@ -77,7 +78,10 @@ const props = defineProps({
   autofocus: { type: Boolean, default: false }
 })
 
-const emit = defineEmits(['update:modelValue'])
+const emit = defineEmits({
+  /** Nom du tiers, saisi librement ou choisi : résolu (ou créé) côté backend. */
+  'update:modelValue': isString
+})
 
 const rootEl = ref(null)
 const inputEl = ref(null)
@@ -92,40 +96,16 @@ watch(() => props.modelValue, (value) => {
 })
 
 /**
- * Pretraitement des tiers (dedoublonnage, normalisation, tri) : ce computed
- * ne depend QUE de `payees`, jamais de `query`. C'est essentiel pour la
- * performance : s'il dependait aussi de `query` (comme matchingNames
- * ci-dessous), Vue reexecuterait tout ce travail (potentiellement sur des
- * milliers de tiers) a CHAQUE frappe au clavier, au lieu d'une seule fois
- * quand la liste des tiers change reellement.
+ * Noms triés et normalisés, partagés entre instances et calculés une fois par
+ * liste de tiers (voir payeeSuggestionIndex) : jamais refaits à la frappe ni
+ * à chaque passage d'une ligne en édition.
  */
-const sortedNormalizedPayees = computed(() => {
-  const seen = new Set()
-  const entries = []
-  for (const p of props.payees) {
-    const name = p.name
-    // Deduplique (des tiers peuvent partager un nom affiche identique dans
-    // de rares cas de donnees importees).
-    if (!name || seen.has(name)) continue
-    seen.add(name)
-    entries.push({ name, normalized: normalizeSearch(name) })
-  }
-  entries.sort((a, b) => a.name.localeCompare(b.name, 'fr'))
-  return entries
-})
+const suggestionIndex = computed(() => payeeSuggestionIndex(props.payees))
 
-// Ne fait plus, a chaque frappe, qu'un filtre sur des chaines deja
-// normalisees et une liste deja triee : pas de re-normalisation ni de
-// re-tri de l'ensemble des tiers.
-const matchingNames = computed(() => {
-  const q = normalizeSearch(query.value)
-  const list = sortedNormalizedPayees.value
-  const filtered = q ? list.filter(e => e.normalized.includes(q)) : list
-  return filtered.map(e => e.name)
-})
-
-const visibleOptions = computed(() => matchingNames.value.slice(0, props.maxResults))
-const truncated = computed(() => Math.max(0, matchingNames.value.length - props.maxResults))
+/** À chaque frappe : un seul parcours, qui garde les maxResults premiers noms et compte le reste. */
+const suggestions = computed(() => matchPayeeSuggestions(suggestionIndex.value, query.value, props.maxResults))
+const visibleOptions = computed(() => suggestions.value.names)
+const truncated = computed(() => suggestions.value.total - suggestions.value.names.length)
 
 function openDropdown() {
   open.value = true
@@ -146,6 +126,9 @@ function closeDropdown() {
  */
 function onEscape(event) {
   if (!open.value || !visibleOptions.value.length) return
+  // preventDefault : sans lui, le navigateur fermerait aussi la fenêtre <dialog>
+  // qui contient le champ (voir directives/dialog.js).
+  event.preventDefault()
   event.stopPropagation()
   closeDropdown()
 }

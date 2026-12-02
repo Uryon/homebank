@@ -1,7 +1,7 @@
 import { computed, ref } from 'vue'
 import { PayeesAPI, TransactionsAPI } from './api'
 import { askConfirm, notify } from './feedback'
-import { alertApiError } from './errors'
+import { alertApiError, refreshAfterSavedAction } from './errors'
 import { dataStore } from './dataStore'
 import { pluralize } from './format'
 import { planPayeeMergeRestore, restorePayeeMerge } from './payeeMergeRestore'
@@ -42,7 +42,7 @@ export function usePayeeSelectionActions({ payees, selection, isUnused, refreshA
     if (!removed.length) return
     notify(`${pluralize(removed.length, 'tiers supprimé', 'tiers supprimés')}.`, 'success')
     setLastAction(removed.length === 1 ? 'Tiers supprimé' : `${removed.length} tiers supprimés`, async () => {
-      await Promise.all(removed.map(({ name, pattern, amount, categoryId }) => PayeesAPI.create({ name, pattern, amount, categoryId })))
+      await Promise.all(removed.map(({ name, pattern, amount, categoryId }) => PayeesAPI.restore({ name, pattern, amount, categoryId })))
       await refreshAfterMutation()
     })
   }
@@ -67,11 +67,11 @@ export function usePayeeSelectionActions({ payees, selection, isUnused, refreshA
       // La fusion reaffecte aussi le tiers de chaque transaction des tiers
       // source (voir ServiceTiers#merge cote backend) : revalider aussi le
       // cache des transactions, pas seulement celui des tiers.
-      await Promise.all([dataStore.refreshPayees(), dataStore.refreshTransactions()])
+      await refreshAfterSavedAction(() => Promise.all([dataStore.refreshPayees(), dataStore.refreshTransactions()]))
       notify(`${pluralize(sourceIds.length, 'tiers fusionné', 'tiers fusionnés')} dans « ${restorePlan.target?.name ?? ''} ».`, 'success')
       setLastAction('Fusion de tiers', async () => {
         await restorePayeeMerge(restorePlan, { payees: PayeesAPI, transactions: TransactionsAPI })
-        await Promise.all([refreshAfterMutation(), dataStore.refreshTransactions()])
+        await Promise.all([refreshAfterMutation(), refreshAfterSavedAction(dataStore.refreshTransactions)])
       })
     } catch (e) {
       alertApiError('Erreur lors de la fusion', e)

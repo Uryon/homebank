@@ -50,12 +50,14 @@ describe('transactionPayloadFrom', () => {
 })
 
 describe('previousTransactionPayload', () => {
-  it('garde le nom d’un vrai tiers', () => {
+  it('garde le nom et l’id d’un vrai tiers, pour le remettre à l’identique', () => {
     expect(previousTransactionPayload(normale).payee).toBe('Boulangerie')
+    expect(previousTransactionPayload(normale).payeeId).toBe(normale.payeeId)
   })
 
   it('ne prend pas le libellé calculé d’un virement pour un tiers', () => {
     expect(previousTransactionPayload(debit).payee).toBeNull()
+    expect(previousTransactionPayload(debit).payeeId).toBeNull()
   })
 })
 

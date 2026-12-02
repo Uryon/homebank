@@ -23,10 +23,13 @@ export function transactionPayloadFrom(t) {
 /**
  * État d'une transaction chargée, à rétablir après une modification. Sans
  * tiers lié, `payee` n'est qu'un libellé calculé (« Virement vers… ») : le
- * renvoyer le ferait prendre pour un vrai nom de tiers.
+ * renvoyer le ferait prendre pour un vrai nom de tiers. Avec un tiers, son id
+ * fait remettre exactement celui-ci (voir ServiceTiers#findOrRecreate) : son
+ * seul nom, repassé par les motifs, pouvait désigner un autre tiers.
  */
 export function previousTransactionPayload(t) {
-  return { ...transactionPayloadFrom(t), payee: t.payeeId != null ? t.payee : null }
+  const hasPayee = t.payeeId != null
+  return { ...transactionPayloadFrom(t), payee: hasPayee ? t.payee : null, payeeId: hasPayee ? t.payeeId : null }
 }
 
 /**

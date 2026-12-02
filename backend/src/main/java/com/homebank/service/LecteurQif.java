@@ -15,7 +15,7 @@ final class LecteurQif {
 
     /** Operations d'un fichier QIF deja decode en lignes. */
     static List<OperationLue> lire(List<String> lines) {
-        QifRecordState state = new QifRecordState();
+        QifRecordState state = new QifRecordState(ValeursReleve.ordreDuFichier(transactionDates(lines)));
         List<OperationLue> operations = new ArrayList<>();
         for (int i = 0; i < lines.size(); i++) {
             readQifLine(lines.get(i), i + 1, operations, state);
@@ -31,6 +31,8 @@ final class LecteurQif {
      * termine (voir readQifLine/finalizeQifRecord).
      */
     private static class QifRecordState {
+        /** Ordre jour/mois de tout le fichier (voir ValeursReleve#ordreDuFichier). */
+        final ValeursReleve.OrdreDate ordre;
         LocalDate date;
         BigDecimal amount;
         String payeeText;
@@ -41,6 +43,10 @@ final class LecteurQif {
         String invalidReason;
         // On ne traite les transactions que dans une section d'operations (voir isQifTransactionSection).
         boolean inBankSection;
+
+        QifRecordState(ValeursReleve.OrdreDate ordre) {
+            this.ordre = ordre;
+        }
 
         void markInvalid(String reason) {
             if (invalidReason == null) invalidReason = reason;
@@ -97,7 +103,7 @@ final class LecteurQif {
 
         try {
             switch (code) {
-                case 'D' -> state.date = ValeursReleve.parseDate(value);
+                case 'D' -> state.date = ValeursReleve.parseDate(value, state.ordre);
                 case 'T', 'U' -> state.amount = ValeursReleve.parseAmount(value);
                 case 'P' -> state.payeeText = value;
                 case 'M' -> state.memo = value;
@@ -111,6 +117,21 @@ final class LecteurQif {
             // Date/montant illisible : seul cet enregistrement sera ignore (voir finalizeQifRecord).
             state.markInvalid(e.getMessage());
         }
+    }
+
+    /** Texte des dates (champs "D") des sections d'operations, pour decider de l'ordre jour/mois du fichier. */
+    private static List<String> transactionDates(List<String> lines) {
+        List<String> dates = new ArrayList<>();
+        boolean inBankSection = false;
+        for (String rawLine : lines) {
+            String line = rawLine.stripLeading();
+            if (line.startsWith("!")) {
+                inBankSection = isQifTransactionSection(line);
+            } else if (inBankSection && line.startsWith("D")) {
+                dates.add(line.substring(1).trim());
+            }
+        }
+        return dates;
     }
 
     /** "[Livret A]" designe en QIF le compte d'un virement, pas une categorie : il en aurait cree une a ce nom. */

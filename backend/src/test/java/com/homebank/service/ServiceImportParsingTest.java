@@ -3,6 +3,7 @@ package com.homebank.service;
 import org.junit.jupiter.api.Test;
 
 import java.time.LocalDate;
+import java.time.Year;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -98,6 +99,65 @@ class ServiceImportParsingTest {
     }
 
     @Test
+    void parseDate_uneAnneeSurDeuxChiffresDAvant2000ResteDansLePasse() {
+        // Historique HomeBank d'avant 2000 : importe sinon en 2085/2099, dans le futur.
+        assertThat(ValeursReleve.parseDate("31/12/85")).isEqualTo(LocalDate.of(1985, 12, 31));
+        assertThat(ValeursReleve.parseDate("15-01-99")).isEqualTo(LocalDate.of(1999, 1, 15));
+        assertThat(ValeursReleve.parseDate("1/15'99")).isEqualTo(LocalDate.of(1999, 1, 15));
+    }
+
+    @Test
+    void parseDate_uneAnneeSurDeuxChiffresCouvreLesVingtProchainesAnnees() {
+        int derniereAnnee = Year.now().getValue() + ValeursReleve.ANNEES_A_VENIR_SUR_DEUX_CHIFFRES;
+        String deuxChiffres = String.format("%02d", derniereAnnee % 100);
+        String suivante = String.format("%02d", (derniereAnnee + 1) % 100);
+
+        assertThat(ValeursReleve.parseDate("01/06/" + deuxChiffres).getYear()).isEqualTo(derniereAnnee);
+        assertThat(ValeursReleve.parseDate("01/06/" + suivante).getYear()).isEqualTo(derniereAnnee + 1 - 100);
+    }
+
+    @Test
+    void ordreDuFichier_moisDAbordSiUneDateNAQueCeSens() {
+        assertThat(ValeursReleve.ordreDuFichier(List.of("01/05/2026", "01/13/2026")))
+                .isEqualTo(ValeursReleve.OrdreDate.MOIS_JOUR);
+        // Ambigu de bout en bout, ou annee d'abord : releve francais par defaut.
+        assertThat(ValeursReleve.ordreDuFichier(List.of("01/05/2026", "02/03/2026", "2026-01-20")))
+                .isEqualTo(ValeursReleve.OrdreDate.JOUR_MOIS);
+        // Fichier qui se contredit (13/01 et 01/13) : on garde le jour d'abord.
+        assertThat(ValeursReleve.ordreDuFichier(List.of("13/01/2026", "01/13/2026")))
+                .isEqualTo(ValeursReleve.OrdreDate.JOUR_MOIS);
+    }
+
+    @Test
+    void lireQif_litToutUnFichierAmericainMoisDAbord() {
+        List<String> qif = List.of("!Type:Bank",
+                "D01/13/2026", "T-10.00", "PCafe", "^",
+                "D01/05/2026", "T-20.00", "PBoulangerie", "^",
+                "D02/03'26", "T-30.00", "PGarage", "^");
+
+        assertThat(LecteurQif.lire(qif)).extracting(OperationLue::date).containsExactly(
+                LocalDate.of(2026, 1, 13), LocalDate.of(2026, 1, 5), LocalDate.of(2026, 2, 3));
+    }
+
+    @Test
+    void lireQif_gardeLeJourDAbordPourUnFichierFrancaisAmbigu() {
+        List<String> qif = List.of("!Type:Bank", "D01/05/2026", "T-20.00", "^", "D02/03/2026", "T-30.00", "^");
+
+        assertThat(LecteurQif.lire(qif)).extracting(OperationLue::date)
+                .containsExactly(LocalDate.of(2026, 5, 1), LocalDate.of(2026, 3, 2));
+    }
+
+    @Test
+    void lireCsv_litToutUnFichierAmericainMoisDAbord() {
+        List<String> csv = List.of("Date;Libelle;Montant",
+                "01-05-2026;Boulangerie;-20,00",
+                "01-13-2026;Cafe;-10,00");
+
+        assertThat(LecteurCsv.lire(csv)).extracting(OperationLue::date)
+                .containsExactly(LocalDate.of(2026, 1, 5), LocalDate.of(2026, 1, 13));
+    }
+
+    @Test
     void parseDate_refuseUnJourInexistantPlutotQueDeLeDeplacer() {
         assertThat(ValeursReleve.parseDate("29/02/2024")).isEqualTo(LocalDate.of(2024, 2, 29));
         assertThatThrownBy(() -> ValeursReleve.parseDate("31/02/2024"))
@@ -184,14 +244,82 @@ class ServiceImportParsingTest {
     void endOfCsvRecord_champEntreGuillemetsSurDeuxLignes_lesReunit() {
         List<String> lignes = List.of("01-05-2026;0;;Tiers;\"ligne 1", "ligne 2\";-1.00;;", "02-05-2026;0;;Autre;;-2.00;;");
 
-        assertThat(LecteurCsv.endOfCsvRecord(lignes, 0, ';')).isEqualTo(1);
-        assertThat(LecteurCsv.endOfCsvRecord(lignes, 2, ';')).isEqualTo(2);
+        assertThat(LecteurCsv.endOfCsvRecord(lignes, 0, ';', 0)).isEqualTo(1);
+        assertThat(LecteurCsv.endOfCsvRecord(lignes, 2, ';', 0)).isEqualTo(2);
     }
 
     @Test
     void endOfCsvRecord_guillemetIsole_nAvalePasLOperationSuivante() {
         List<String> lignes = List.of("01-05-2026;0;;CAFE \"CHEZ;;-1.00;;", "02-05-2026;0;;BAR\" X;;-2.00;;");
 
-        assertThat(LecteurCsv.endOfCsvRecord(lignes, 0, ';')).isZero();
+        assertThat(LecteurCsv.endOfCsvRecord(lignes, 0, ';', 0)).isZero();
+    }
+
+    @Test
+    void lireCsv_guillemetIsoleDansUnLibelle_laLigneResteLisible() {
+        List<OperationLue> operations = LecteurCsv.lire(List.of("Date;Libelle;Montant",
+                "01/05/2026;PIZZA 12\" MAXI;-10,00",
+                "02/05/2026;\"CHEZ PAUL;-20,00"));
+
+        assertThat(operations).extracting(OperationLue::error).containsOnlyNulls();
+        assertThat(operations).extracting(OperationLue::payeeText).containsExactly("PIZZA 12\" MAXI", "\"CHEZ PAUL");
+    }
+
+    @Test
+    void splitCsvLine_guillemetsNonDoublesDansUnChampEntreGuillemets() {
+        assertThat(LecteurCsv.splitCsvLine("01/05/2026;\"CAFE \"LE BON\" PARIS; 75\";-5,00"))
+                .containsExactly("01/05/2026", "CAFE LE BON PARIS; 75", "-5,00");
+    }
+
+    /** Lu ainsi depuis toujours : les lignes deja importees et les motifs de tiers sont enregistres sans ces guillemets. */
+    @Test
+    void lireCsv_pairesDeGuillemetsDUnLibelle_retireesCommeDansLesImportsPrecedents() {
+        List<OperationLue> operations = LecteurCsv.lire(List.of("Date;Libelle;Montant",
+                "01/05/2026;CAFE \"LE BON\" PARIS;-10,00",
+                "02/05/2026;\"\"\"LE BON\"\"\";-10,00",
+                "03/05/2026;\"PIZZA 12\" MAXI\";-10,00"));
+
+        assertThat(operations).extracting(OperationLue::payeeText)
+                .containsExactly("CAFE LE BON PARIS", "LE BON", "PIZZA 12\" MAXI");
+    }
+
+    @Test
+    void endOfCsvRecord_guillemetIsoleEnDebutDeChamp_nAvalePasLOperationSuivante() {
+        List<String> lignes = List.of("01-05-2026;0;;\"CHEZ PAUL;;-1.00;;", "02-05-2026;0;;\"BAR\";;-2.00;;");
+
+        assertThat(LecteurCsv.endOfCsvRecord(lignes, 0, ';', 0)).isZero();
+    }
+
+    @Test
+    void detectSeparator_ignoreLePreambuleDuReleve() {
+        assertThat(LecteurCsv.detectSeparator(List.of("Titulaire : DUPONT, Jean", "Date;Libelle;Montant"))).isEqualTo(';');
+        assertThat(LecteurCsv.detectSeparator(List.of("Compte;FR76;EUR", "Date,Libelle,Montant"))).isEqualTo(',');
+    }
+
+    @Test
+    void lireCsv_dateAilleursQuEnPremiereColonne() {
+        List<OperationLue> operations = LecteurCsv.lire(List.of("Compte;Date;Operation;Montant",
+                "FR7612345;01/05/2026;CARREFOUR;-45,50"));
+
+        assertThat(operations).singleElement().satisfies(o -> {
+            assertThat(o.error()).isNull();
+            assertThat(o.date()).isEqualTo(LocalDate.of(2026, 5, 1));
+            assertThat(o.payeeText()).isEqualTo("CARREFOUR");
+            assertThat(o.amount()).isEqualByComparingTo("-45.50");
+        });
+    }
+
+    @Test
+    void lireCsv_enTetesAnglaisSansColonneDateEnTete() {
+        List<OperationLue> operations = LecteurCsv.lire(List.of(
+                "\"Booking Date\",\"Value Date\",\"Partner Name\",\"Type\",\"Amount (EUR)\"",
+                "2026-05-01,2026-05-02,\"Carrefour, Paris\",Card,-45.50"));
+
+        assertThat(operations).singleElement().satisfies(o -> {
+            assertThat(o.error()).isNull();
+            assertThat(o.date()).isEqualTo(LocalDate.of(2026, 5, 1));
+            assertThat(o.payeeText()).isEqualTo("Carrefour, Paris");
+            assertThat(o.amount()).isEqualByComparingTo("-45.50");
+        });
     }
 }

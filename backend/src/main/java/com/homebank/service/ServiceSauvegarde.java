@@ -1,7 +1,5 @@
 package com.homebank.service;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.homebank.dto.InfoSauvegardeDTO;
 import com.homebank.dto.ResultatRestaurationDTO;
 import com.homebank.dto.SauvegardeDTO;
@@ -15,6 +13,8 @@ import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -56,6 +56,12 @@ public class ServiceSauvegarde {
 
     static final String PREFIXE_AUTO = "homebank-auto-";
     private static final String PREFIXE_AVANT_RESTAURATION = "homebank-avant-restauration-";
+    /**
+     * Sauvegardes « avant restauration » conservees : chacune est une copie
+     * complete des donnees, et rien ne les supprimait. La plus recente sert a
+     * annuler la derniere restauration ; les precedentes restent un filet.
+     */
+    static final int CONSERVER_AVANT_RESTAURATION = 10;
     /** Seuls ces noms peuvent être relus depuis le dossier (aucun chemin fourni par le client). */
     private static final Pattern NOM_FICHIER = Pattern.compile("homebank-[A-Za-z0-9_-]+\\.json");
     private static final DateTimeFormatter HORODATAGE_FICHIER = DateTimeFormatter.ofPattern("yyyy-MM-dd_HHmmss");
@@ -99,7 +105,7 @@ public class ServiceSauvegarde {
         Path fichier = dossier.resolve(PREFIXE_AUTO + LocalDate.now(ZoneId.systemDefault()) + ".json");
         if (Files.exists(fichier)) return Optional.empty();
         ecrire(fichier, exporter());
-        supprimerAnciennesSauvegardesAuto();
+        supprimerAnciennesSauvegardes(PREFIXE_AUTO, nombreAConserver);
         log.info("Sauvegarde automatique ecrite : {}", fichier);
         return Optional.of(fichier);
     }
@@ -159,6 +165,7 @@ public class ServiceSauvegarde {
         String nom = PREFIXE_AVANT_RESTAURATION + LocalDateTime.now(ZoneId.systemDefault()).format(HORODATAGE_FICHIER) + ".json";
         try {
             ecrire(dossier.resolve(nom), exporter());
+            supprimerAnciennesSauvegardes(PREFIXE_AVANT_RESTAURATION, CONSERVER_AVANT_RESTAURATION);
             return nom;
         } catch (UncheckedIOException e) {
             log.warn("Sauvegarde avant restauration impossible dans {} : {}", dossier, e.getMessage());
@@ -172,7 +179,7 @@ public class ServiceSauvegarde {
         }
         try {
             return json.readValue(contenu, SauvegardeDTO.class);
-        } catch (IOException e) {
+        } catch (JacksonException e) {
             throw new IllegalArgumentException("Ce fichier n'est pas une sauvegarde HomeBank (JSON illisible).", e);
         }
     }
@@ -192,16 +199,20 @@ public class ServiceSauvegarde {
             }
         }
         for (Table table : DepotSauvegarde.TABLES) {
-            List<Map<String, Object>> lignes = sauvegarde.tables().get(table.nom());
-            if (lignes == null && DepotSauvegarde.LIGNES_IMPORTEES.equals(table.nom())) continue;
-            if (lignes == null) {
-                throw new IllegalArgumentException("Sauvegarde incomplète : table « " + table.nom() + " » absente.");
-            }
-            Set<String> colonnes = table.colonnes().stream().map(Colonne::nom).collect(Collectors.toSet());
-            for (Map<String, Object> ligne : lignes) {
-                if (ligne == null || ligne.get("id") == null || !colonnes.containsAll(ligne.keySet())) {
-                    throw new IllegalArgumentException("Sauvegarde invalide : ligne inattendue dans « " + table.nom() + " ».");
-                }
+            verifierTable(table, sauvegarde.tables().get(table.nom()));
+        }
+    }
+
+    /** Une table de la sauvegarde : présente (sauf lignes_importees, apparue après), lignes avec id et colonnes connues. */
+    private static void verifierTable(Table table, List<Map<String, Object>> lignes) {
+        if (lignes == null) {
+            if (DepotSauvegarde.LIGNES_IMPORTEES.equals(table.nom())) return;
+            throw new IllegalArgumentException("Sauvegarde incomplète : table « " + table.nom() + " » absente.");
+        }
+        Set<String> colonnes = table.colonnes().stream().map(Colonne::nom).collect(Collectors.toSet());
+        for (Map<String, Object> ligne : lignes) {
+            if (ligne == null || ligne.get("id") == null || !colonnes.containsAll(ligne.keySet())) {
+                throw new IllegalArgumentException("Sauvegarde invalide : ligne inattendue dans « " + table.nom() + " ».");
             }
         }
     }
@@ -213,19 +224,20 @@ public class ServiceSauvegarde {
             Path temporaire = fichier.resolveSibling(fichier.getFileName() + ".tmp");
             Files.write(temporaire, json.writeValueAsBytes(sauvegarde));
             Files.move(temporaire, fichier, StandardCopyOption.REPLACE_EXISTING);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             throw new IllegalStateException("Sauvegarde impossible à produire", e);
         } catch (IOException e) {
             throw new UncheckedIOException("Écriture de la sauvegarde impossible : " + fichier, e);
         }
     }
 
-    private void supprimerAnciennesSauvegardesAuto() {
-        List<Path> automatiques = fichiersDeSauvegarde(f -> f.getFileName().toString().startsWith(PREFIXE_AUTO));
-        // Nom daté (AAAA-MM-JJ) : l'ordre alphabétique est l'ordre chronologique.
-        for (Path ancienne : automatiques.stream()
+    /** Ne garde que les `aConserver` plus recentes sauvegardes de ce prefixe. */
+    private void supprimerAnciennesSauvegardes(String prefixe, int aConserver) {
+        List<Path> sauvegardes = fichiersDeSauvegarde(f -> f.getFileName().toString().startsWith(prefixe));
+        // Nom daté (AAAA-MM-JJ, puis _HHmmss) : l'ordre alphabétique est l'ordre chronologique.
+        for (Path ancienne : sauvegardes.stream()
                 .sorted(Comparator.comparing(Path::getFileName).reversed())
-                .skip(nombreAConserver)
+                .skip(aConserver)
                 .toList()) {
             try {
                 Files.deleteIfExists(ancienne);

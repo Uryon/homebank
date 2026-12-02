@@ -3,13 +3,20 @@ import { ref } from 'vue'
 
 vi.mock('./api', () => ({
   PayeesAPI: {
-    autoCategorize: vi.fn(), update: vi.fn(), remove: vi.fn(), create: vi.fn(), merge: vi.fn(),
+    autoCategorize: vi.fn(), update: vi.fn(), remove: vi.fn(), create: vi.fn(), restore: vi.fn(), merge: vi.fn(),
     previewCleanup: vi.fn(), cleanup: vi.fn(), undoCleanup: vi.fn()
   },
   TransactionsAPI: { bulkUpdate: vi.fn() }
 }))
 vi.mock('./feedback', () => ({ notify: vi.fn(), askConfirm: vi.fn() }))
-vi.mock('./errors', () => ({ alertApiError: vi.fn() }))
+// refreshAfterSavedAction fidèle au vrai : l'échec du rechargement est signalé, pas propagé.
+vi.mock('./errors', () => {
+  const alertApiError = vi.fn()
+  const refreshAfterSavedAction = vi.fn(async refresh => {
+    try { await refresh() } catch (e) { alertApiError('Action effectuée, mais le rafraîchissement a échoué', e) }
+  })
+  return { alertApiError, refreshAfterSavedAction }
+})
 vi.mock('./dataStore', () => ({
   dataStore: { state: { payees: [], transactions: [] }, refreshPayees: vi.fn(), refreshTransactions: vi.fn() }
 }))
@@ -88,8 +95,8 @@ describe('usePayeeSelectionActions', () => {
     expect(alertApiError).toHaveBeenCalledTimes(1)
     expect(setLastAction.mock.calls[0][0]).toBe('Tiers supprimé')
     await setLastAction.mock.calls[0][1]()
-    expect(PayeesAPI.create).toHaveBeenCalledTimes(1)
-    expect(PayeesAPI.create).toHaveBeenCalledWith({ name: 'Carrefour', pattern: 'CARREFOUR', amount: null, categoryId: null })
+    expect(PayeesAPI.restore).toHaveBeenCalledTimes(1)
+    expect(PayeesAPI.restore).toHaveBeenCalledWith({ name: 'Carrefour', pattern: 'CARREFOUR', amount: null, categoryId: null })
   })
 
   it('fusion : envoie les tiers source sans le tiers conservé, puis vide la sélection', async () => {

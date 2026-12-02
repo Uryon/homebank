@@ -1,6 +1,7 @@
 package com.homebank.service;
 
 import com.homebank.dto.CompteDTO;
+import com.homebank.mapper.MappeurCompte;
 import com.homebank.model.Compte;
 import com.homebank.repository.DepotCompte;
 import com.homebank.repository.DepotTransaction;
@@ -40,7 +41,7 @@ class ServiceCompteTest {
 
     @BeforeEach
     void setUp() {
-        service = new ServiceCompte(accountRepository, transactionRepository);
+        service = new ServiceCompte(accountRepository, transactionRepository, new MappeurCompte());
     }
 
     private static Compte compte(Long id, String initialBalance) {
@@ -82,7 +83,7 @@ class ServiceCompteTest {
                 .build();
         when(accountRepository.save(any(Compte.class))).thenAnswer(inv -> inv.getArgument(0));
 
-        Compte result = service.create(payload);
+        CompteDTO result = service.create(payload);
 
         assertThat(result.getName()).isEqualTo("Livret A");
         assertThat(result.getType()).isEqualTo(TypeCompte.SAVINGS);
@@ -131,7 +132,7 @@ class ServiceCompteTest {
         CompteDTO payload = CompteDTO.builder().name("  Livret  ").currency(" usd ").build();
         when(accountRepository.save(any(Compte.class))).thenAnswer(inv -> inv.getArgument(0));
 
-        Compte result = service.create(payload);
+        CompteDTO result = service.create(payload);
 
         assertThat(result.getName()).isEqualTo("Livret");
         assertThat(result.getType()).isEqualTo(TypeCompte.CHECKING);
@@ -190,7 +191,7 @@ class ServiceCompteTest {
                 .archived(true)
                 .build();
 
-        Compte result = service.update(1L, payload);
+        CompteDTO result = service.update(1L, payload);
 
         assertThat(result.getName()).isEqualTo("Nouveau nom");
         assertThat(result.getInitialBalance()).isEqualByComparingTo("200.00");

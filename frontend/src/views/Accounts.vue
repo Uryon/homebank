@@ -153,7 +153,7 @@ import { useRouteActions } from '../services/routeActions'
 import { AccountsAPI, TransactionsAPI } from '../services/api'
 import { formatAmount } from '../services/format'
 import { dataStore } from '../services/dataStore'
-import { alertApiError } from '../services/errors'
+import { alertApiError, refreshAfterSavedAction } from '../services/errors'
 import AccountModal from '../components/AccountModal.vue'
 import ReconciliationModal from '../components/ReconciliationModal.vue'
 import BalanceAdjustmentModal from '../components/BalanceAdjustmentModal.vue'
@@ -220,24 +220,32 @@ function openEdit(account) {
   showModal.value = true
 }
 
+/**
+ * Rechargements après une action déjà enregistrée côté serveur : un échec est
+ * signalé sans être propagé (voir refreshAfterSavedAction), l'annulation
+ * reste donc proposée.
+ */
+const refreshTransactions = () => refreshAfterSavedAction(dataStore.refreshTransactions)
+const refreshAccounts = () => refreshAfterSavedAction(dataStore.refreshAccounts)
+
 // Transactions rechargées avec les comptes (refreshTransactions inclut les
 // soldes) : le libellé « Virement vers <compte> » d'une transaction suit le
 // nom du compte (voir MappeurTransaction#payeeLabel).
 async function onSaved(saved) {
   const before = editing.value
   showModal.value = false
-  await dataStore.refreshTransactions()
+  await refreshTransactions()
   if (before) {
     const previous = accountPayloadFrom(before)
     setLastAction('Compte modifié', async () => {
       await AccountsAPI.update(before.id, previous)
-      await dataStore.refreshTransactions()
+      await refreshTransactions()
     })
   } else if (saved?.id) {
     // Un compte tout juste créé est vide : sa suppression est toujours acceptée.
     setLastAction('Compte créé', async () => {
       await AccountsAPI.remove(saved.id)
-      await dataStore.refreshAccounts()
+      await refreshAccounts()
     })
   }
 }
@@ -246,7 +254,7 @@ async function onSaved(saved) {
 async function onDeleted() {
   const deleted = editing.value
   showModal.value = false
-  await dataStore.refreshAccounts()
+  await refreshAccounts()
   if (deleted) offerUndoDeletion(deleted)
 }
 
@@ -255,7 +263,7 @@ function offerUndoDeletion(account) {
   const payload = accountPayloadFrom(account)
   setLastAction('Compte supprimé', async () => {
     await AccountsAPI.create(payload)
-    await dataStore.refreshAccounts()
+    await refreshAccounts()
   })
 }
 
@@ -265,11 +273,11 @@ const reconciling = ref(null)
 async function onReconciled(validatedIds = []) {
   reconciling.value = null
   // Statuts « validé » modifiés côté serveur : rafraîchit le cache partagé des transactions.
-  await dataStore.refreshTransactions()
+  await refreshTransactions()
   if (!validatedIds.length) return
   setLastAction('Rapprochement validé', async () => {
     await TransactionsAPI.bulkUpdate({ ids: validatedIds, validatedProvided: true, validated: false })
-    await dataStore.refreshTransactions()
+    await refreshTransactions()
   })
 }
 
@@ -280,12 +288,12 @@ const adjustingBalance = computed(() => Number(balances.value[adjusting.value?.i
 async function onBalanceAdjusted(adjustment) {
   adjusting.value = null
   // Nouvelle transaction « Ajustement de solde » : rafraîchit transactions et soldes.
-  await dataStore.refreshTransactions()
+  await refreshTransactions()
   // Annuler : supprime la transaction d'ajustement, le solde revient à l'ancien.
   if (adjustment?.id) {
     setLastAction('Solde actualisé', async () => {
       await TransactionsAPI.undoCreation([adjustment.id])
-      await dataStore.refreshTransactions()
+      await refreshTransactions()
     })
   }
 }
@@ -298,14 +306,16 @@ const archivingId = ref(null)
 
 async function toggleArchived(account) {
   const archived = !account.archived
+  // Champs modifiables seulement (comme AccountModal), pas l'objet du cache entier.
+  const payload = accountPayloadFrom(account)
   archivingId.value = account.id
   try {
-    await AccountsAPI.update(account.id, { ...account, archived })
-    await dataStore.refreshAccounts()
+    await AccountsAPI.update(account.id, { ...payload, archived })
+    await refreshAccounts()
     notify(archived ? `Compte « ${account.name} » archivé.` : `Compte « ${account.name} » désarchivé.`, 'success')
     setLastAction(archived ? 'Compte archivé' : 'Compte désarchivé', async () => {
-      await AccountsAPI.update(account.id, { ...account, archived: !archived })
-      await dataStore.refreshAccounts()
+      await AccountsAPI.update(account.id, payload)
+      await refreshAccounts()
     })
   } catch (e) {
     alertApiError("Erreur lors de l'archivage du compte", e)
@@ -327,7 +337,7 @@ async function remove(account) {
   if (!(await askConfirm(`Supprimer le compte "${account.name}" ?`))) return
   try {
     await AccountsAPI.remove(account.id)
-    await dataStore.refreshAccounts()
+    await refreshAccounts()
     notify('Compte supprimé.', 'success')
     offerUndoDeletion(account)
   } catch (e) {
@@ -345,12 +355,12 @@ async function onTransferred(debit) {
   showTransferModal.value = false
   // Un virement crée deux transactions : rafraîchit aussi la liste des
   // transactions du cache partagé, pas seulement les soldes.
-  await dataStore.refreshTransactions()
+  await refreshTransactions()
   notify('Virement effectué.', 'success')
   // Supprimer un côté du virement supprime aussi sa jumelle (voir ServiceSuppressionTransaction#undoCreation).
   setLastAction('Virement effectué', async () => {
     await TransactionsAPI.undoCreation([debit.id])
-    await dataStore.refreshTransactions()
+    await refreshTransactions()
   })
 }
 
@@ -405,8 +415,10 @@ useRouteActions({ 'new-account': openCreate, transfer: openTransfer })
 .accounts-table .btn { white-space: nowrap; }
 .accounts-table tbody tr.account-archived td,
 .accounts-table tbody tr.account-archived td:first-child { color: var(--text-muted); }
-.accounts-table tbody tr.account-archived .badge,
-.accounts-table tbody tr.account-archived .amount { opacity: .6; }
+/* Attenue par la couleur (--text-faint, >= 4,5:1) et non par l'opacite, qui
+   faisait tomber le badge a 2,55:1 et le solde a 2,84:1 (WCAG AA : 4,5:1). */
+.accounts-table tbody tr.account-archived .badge { color: var(--text-faint); background: var(--ink-800); }
+.accounts-table tbody tr.account-archived .amount { color: var(--text-faint); }
 /* Opérations à traiter du compte : lien vers la liste filtrée (même teinte que le liseré « à traiter » des transactions). */
 .pending-tag { margin-left: 8px; padding: 1px 8px; border-radius: 999px; background: var(--amber-dim); color: var(--amber); font-size: 11.5px; font-weight: 600; text-decoration: none; vertical-align: middle; white-space: nowrap; }
 .pending-tag:hover { text-decoration: underline; }

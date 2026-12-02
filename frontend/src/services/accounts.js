@@ -137,28 +137,21 @@ export function accountNameError(name, accounts, currentAccount = null) {
 }
 
 /**
- * Ids des transactions en attente du compte jusqu'à `isoDate` incluse :
- * celles que le rapprochement va valider (voir
- * ServiceRapprochement#validatePendingUpTo), relevées avant la validation
- * pour pouvoir l'annuler. L'autre côté d'un virement suit toujours le même
- * statut (remis en attente avec lui par la modification en masse).
- */
-export function pendingIdsUpTo(transactions, accountId, isoDate) {
-  return transactions
-    .filter(t => t.accountId === accountId && t.validated === false && t.date <= isoDate)
-    .map(t => t.id)
-}
-
-/**
  * Solde du compte juste après chaque transaction (id -> solde), dans l'ordre
  * chronologique (date, puis id : ordre de saisie le même jour), à partir du
  * solde initial du compte. Calculé en centimes pour ne pas accumuler les
  * erreurs d'arrondi des nombres à virgule sur un long historique.
  */
+/** Ordre chronologique : date, puis id (ordre de saisie le même jour). */
+function byChronology(a, b) {
+  if (a.date !== b.date) return a.date < b.date ? -1 : 1
+  return a.id - b.id
+}
+
 export function runningBalanceById(transactions, account) {
   const own = transactions
     .filter(t => t.accountId === account.id)
-    .sort((a, b) => (a.date === b.date ? a.id - b.id : a.date < b.date ? -1 : 1))
+    .sort(byChronology)
   const balances = new Map()
   let cents = Math.round(Number(account.initialBalance ?? 0) * 100)
   for (const t of own) {

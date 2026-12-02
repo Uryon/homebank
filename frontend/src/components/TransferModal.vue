@@ -1,6 +1,6 @@
 <template>
-  <div class="modal-overlay" @click.self="$emit('close')">
-    <div v-dialog="() => $emit('close')" class="modal" role="dialog" aria-modal="true">
+  <dialog v-dialog="() => $emit('close')" class="modal-overlay" @click.self="$emit('close')">
+    <div class="modal">
       <h2>Transfert entre comptes</h2>
       <p class="modal-intro">
         Débite le compte source et crédite le compte destination du même montant.
@@ -48,7 +48,7 @@
         </button>
       </div>
     </div>
-  </div>
+  </dialog>
 </template>
 
 <script setup>
@@ -65,6 +65,7 @@ import { MAX_DATE, MIN_DATE, formatAmount, toLocalIsoDate } from '../services/fo
 import { useFieldErrors } from '../services/fieldErrors'
 import AmountInput from './AmountInput.vue'
 import FieldError from './FieldError.vue'
+import { hasId, noPayload } from '../services/emitValidators'
 
 const props = defineProps({
   /** Comptes pouvant recevoir un virement (jamais un compte archivé, voir ServiceCompte#ensureNotArchived). */
@@ -72,7 +73,11 @@ const props = defineProps({
   /** Solde de chaque compte par id (voir dataStore.state.balances), affiché dans les listes. */
   balances: { type: Object, default: () => ({}) }
 })
-const emit = defineEmits(['close', 'saved'])
+const emit = defineEmits({
+  close: noPayload,
+  /** Côté débit du virement créé. */
+  saved: hasId
+})
 
 /** Comptes avec leur solde, pour choisir sans repasser par le tableau. */
 const options = computed(() => props.accounts.map(a => ({

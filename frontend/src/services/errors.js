@@ -33,3 +33,17 @@ export function apiErrorMessage(error) {
 export function alertApiError(prefix, error) {
   notify(`${prefix} : ${apiErrorMessage(error)}`, 'error', 6000)
 }
+
+/**
+ * Rechargement après une action déjà enregistrée côté serveur. Un échec ici
+ * (serveur coupé entre les deux appels) est signalé sans être propagé :
+ * sinon l'appelant affichait « Erreur lors de la suppression » pour une
+ * suppression pourtant faite, et ne proposait pas de l'annuler.
+ */
+export async function refreshAfterSavedAction(refresh) {
+  try {
+    await refresh()
+  } catch (error) {
+    alertApiError('Action effectuée, mais le rafraîchissement a échoué', error)
+  }
+}

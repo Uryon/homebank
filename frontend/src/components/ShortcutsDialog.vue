@@ -1,6 +1,6 @@
 <template>
-  <div v-if="open" class="modal-overlay" @click.self="emit('close')">
-    <div v-dialog="() => emit('close')" class="modal shortcuts-modal" role="dialog" aria-modal="true">
+  <dialog v-if="open" v-dialog="() => emit('close')" class="modal-overlay" @click.self="emit('close')">
+    <div class="modal shortcuts-modal">
       <div class="shortcuts-header">
         <h2>Raccourcis clavier</h2>
         <button type="button" class="icon-btn" aria-label="Fermer" title="Fermer (Échap)" @click="emit('close')">
@@ -34,7 +34,7 @@
         </section>
       </div>
     </div>
-  </div>
+  </dialog>
 </template>
 
 <script setup>
@@ -44,11 +44,12 @@
  */
 import Icon from './Icon.vue'
 import { SHORTCUT_GROUPS, displayKey, isApplePlatform } from '../services/shortcuts'
+import { noPayload } from '../services/emitValidators'
 
 defineProps({
   open: { type: Boolean, required: true }
 })
-const emit = defineEmits(['close'])
+const emit = defineEmits({ close: noPayload })
 
 // Plateforme fixe pendant la session : calculée une seule fois.
 const apple = isApplePlatform()

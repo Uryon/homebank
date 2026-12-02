@@ -1,7 +1,7 @@
 import { computed, ref } from 'vue'
 import { PayeesAPI } from './api'
 import { notify } from './feedback'
-import { alertApiError } from './errors'
+import { alertApiError, refreshAfterSavedAction } from './errors'
 import { dataStore } from './dataStore'
 import { pluralize } from './format'
 
@@ -34,7 +34,7 @@ export function usePayeeCleanup({ refreshAfterMutation, setLastAction }) {
   }
 
   async function refreshAfterCleanup() {
-    await Promise.all([refreshAfterMutation(), dataStore.refreshTransactions(), loadCleanupItems()])
+    await Promise.all([refreshAfterMutation(), refreshAfterSavedAction(dataStore.refreshTransactions), loadCleanupItems()])
   }
 
   async function confirmCleanup(payeeIds) {

@@ -2,6 +2,7 @@ package com.homebank.service;
 
 import java.math.BigDecimal;
 import java.text.Normalizer;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -25,6 +26,17 @@ final class LecteurCsv {
     private static final List<String> MEMO_HEADERS = List.of("memo", "comment", "note", "detail");
     private static final List<String> CATEGORY_HEADERS = List.of("categorie", "category");
     private static final List<String> AMOUNT_HEADERS = List.of("montant", "amount");
+    private static final List<String> DEBIT_HEADERS = List.of("debit");
+    private static final List<String> CREDIT_HEADERS = List.of("credit");
+
+    /** Colonne de date d'un en-tete normalise : "date op", "booking date"... mais pas "update". */
+    private static final Pattern DATE_WORD = Pattern.compile("\\bdate");
+
+    /** Separateurs reconnus, par ordre de preference (voir detectSeparator). */
+    private static final List<Character> SEPARATORS = List.of(';', '\t', ',');
+
+    /** Date, libelle et montant : le minimum d'une ligne d'en-tete ou d'operation. */
+    private static final int MIN_COLUMNS = 3;
 
     /**
      * Positions des colonnes utiles dans un CSV, deduites de sa ligne
@@ -70,20 +82,48 @@ final class LecteurCsv {
                 ? layoutFromHeader(splitCsvLine(lines.get(headerLineIndex), separator))
                 : CsvLayout.HOMEBANK_DEFAULT;
         int firstDataLine = headerLineIndex >= 0 ? headerLineIndex + 1 : 0;
-        CsvFormat format = new CsvFormat(layout, separator, layout.minRequiredFields());
 
-        List<OperationLue> operations = new ArrayList<>();
+        List<CsvRecord> records = new ArrayList<>();
         int i = firstDataLine;
         while (i < lines.size()) {
             // Un enregistrement peut s'etendre sur plusieurs lignes (champ entre guillemets).
-            int lastLine = lines.get(i).isBlank() ? i : endOfCsvRecord(lines, i, separator);
+            int lastLine = lines.get(i).isBlank() ? i : endOfCsvRecord(lines, i, separator, layout.dateIdx());
             if (!lines.get(i).isBlank()) {
                 String csvRecord = String.join("\n", lines.subList(i, lastLine + 1));
-                operations.add(readCsvLine(csvRecord, i + 1, format));
+                records.add(new CsvRecord(i + 1, splitCsvLine(csvRecord, separator)));
             }
             i = lastLine + 1;
         }
-        return operations;
+
+        // Ordre jour/mois decide pour tout le fichier (voir ValeursReleve#ordreDuFichier).
+        ValeursReleve.OrdreDate ordre = ValeursReleve.ordreDuFichier(
+                records.stream().map(r -> csvField(r.fields(), layout.dateIdx())).toList());
+        CsvFormat format = new CsvFormat(layout, layout.minRequiredFields(), ordre);
+        return records.stream().map(r -> readCsvLine(r, format)).toList();
+    }
+
+    /**
+     * Enregistrement de donnees du fichier, deja decoupe en champs, et son
+     * numero de ligne. equals/hashCode/toString redefinis : par defaut, un
+     * record compare ses tableaux par reference (regle Sonar S6218).
+     */
+    private record CsvRecord(int lineNumber, String[] fields) {
+
+        @Override
+        public boolean equals(Object other) {
+            return other instanceof CsvRecord(int otherLine, String[] otherFields)
+                    && lineNumber == otherLine && Arrays.equals(fields, otherFields);
+        }
+
+        @Override
+        public int hashCode() {
+            return 31 * Integer.hashCode(lineNumber) + Arrays.hashCode(fields);
+        }
+
+        @Override
+        public String toString() {
+            return "CsvRecord[lineNumber=" + lineNumber + ", fields=" + Arrays.toString(fields) + "]";
+        }
     }
 
     /** Lignes suivantes examinees pour fermer un champ entre guillemets : un memo reste court. */
@@ -93,35 +133,34 @@ final class LecteurCsv {
      * Derniere ligne de l'enregistrement commence a `start` : un champ entre
      * guillemets peut contenir un retour a la ligne (RFC 4180, memo exporte).
      * Un guillemet isole dans un libelle ne doit pas avaler les operations
-     * suivantes : si une ligne commencant par une date arrive avant le
-     * guillemet fermant, ou s'il n'y en a pas, la ligne reste seule.
+     * suivantes : si une ligne portant une date (colonne `dateIdx`) arrive avant
+     * le guillemet fermant, ou s'il n'y en a pas, la ligne reste seule.
      */
-    static int endOfCsvRecord(List<String> lines, int start, char separator) {
-        if (!hasOddQuoteCount(lines.get(start))) return start;
+    static int endOfCsvRecord(List<String> lines, int start, char separator, int dateIdx) {
+        StringBuilder csvRecord = new StringBuilder(lines.get(start));
+        if (!split(csvRecord.toString(), separator).unclosedQuote()) return start;
         int lastCandidate = Math.min(start + MAX_CSV_CONTINUATION_LINES, lines.size() - 1);
         for (int i = start + 1; i <= lastCandidate; i++) {
             String line = lines.get(i);
-            if (isDate(splitCsvLine(line, separator)[0])) return start;
-            if (hasOddQuoteCount(line)) return i;
+            if (isDate(csvField(splitCsvLine(line, separator), dateIdx))) return start;
+            csvRecord.append('\n').append(line);
+            if (!split(csvRecord.toString(), separator).unclosedQuote()) return i;
         }
         return start;
     }
 
-    private static boolean hasOddQuoteCount(String line) {
-        return line.chars().filter(c -> c == '"').count() % 2 == 1;
-    }
-
     /** Lit une ligne de donnees du CSV (voir importCsv), sans rien enregistrer. */
-    private static OperationLue readCsvLine(String line, int lineNumber, CsvFormat format) {
-        String origin = "Ligne " + lineNumber;
+    private static OperationLue readCsvLine(CsvRecord csvRecord, CsvFormat format) {
+        String origin = "Ligne " + csvRecord.lineNumber();
         CsvLayout layout = format.layout();
 
-        String[] fields = splitCsvLine(line, format.separator());
+        String[] fields = csvRecord.fields();
         if (fields.length < format.minRequiredFields()) {
             return OperationLue.enErreur(origin, "nombre de colonnes insuffisant");
         }
         try {
-            return new OperationLue(origin, ValeursReleve.parseDate(csvField(fields, layout.dateIdx())), csvAmount(fields, layout),
+            LocalDate date = ValeursReleve.parseDate(csvField(fields, layout.dateIdx()), format.ordre());
+            return new OperationLue(origin, date, csvAmount(fields, layout),
                     csvText(fields, layout.payeeIdx()), csvText(fields, layout.memoIdx()),
                     csvText(fields, layout.categoryIdx()), null);
         } catch (RuntimeException e) {
@@ -147,23 +186,49 @@ final class LecteurCsv {
     }
 
     /**
-     * Cherche la ligne d'en-tete (au moins 3 colonnes, la premiere commencant
-     * par "date" : "Date", "Date de l'operation", "dateOp"...), en ignorant
-     * les lignes de metadonnees d'un export bancaire qui la precedent
-     * ("Numero Compte;...", "Compte;FR76...;EUR"). La recherche s'arrete a la
-     * premiere ligne qui commence par une date valide : le fichier est alors
-     * sans en-tete (repli sur CsvLayout.HOMEBANK_DEFAULT).
+     * Cherche la ligne d'en-tete (voir dateColumn), en ignorant les lignes de
+     * metadonnees d'un export bancaire qui la precedent ("Numero Compte;...",
+     * "Compte;FR76...;EUR"). La recherche s'arrete a la premiere ligne qui
+     * commence par une date valide : le fichier est alors sans en-tete (repli
+     * sur CsvLayout.HOMEBANK_DEFAULT).
      */
     private static int findHeaderLineIndex(List<String> lines, char separator) {
         for (int i = 0; i < lines.size(); i++) {
-            String line = lines.get(i);
-            String[] fields = line.isBlank() ? new String[0] : splitCsvLine(line, separator);
-            if (fields.length >= 3) {
-                if (normalizeHeader(fields[0]).startsWith("date")) return i;
-                if (isDate(fields[0])) return -1;
-            }
+            String[] fields = splitCsvLine(lines.get(i), separator);
+            if (isHeader(fields)) return i;
+            if (isDatedRow(fields)) return -1;
         }
         return -1;
+    }
+
+    private static boolean isHeader(String[] fields) {
+        return fields.length >= MIN_COLUMNS && dateColumn(normalizedColumns(fields)) >= 0;
+    }
+
+    private static boolean isDatedRow(String[] fields) {
+        return fields.length >= MIN_COLUMNS && isDate(fields[0]);
+    }
+
+    private static List<String> normalizedColumns(String[] header) {
+        return Arrays.stream(header).map(LecteurCsv::normalizeHeader).toList();
+    }
+
+    /**
+     * Colonne de date d'un en-tete : la premiere si son nom commence par
+     * "date" ("Date", "Date de l'operation", "dateOp"...), sinon la premiere
+     * nommee ainsi ("Compte;Date;...", "Booking Date,..."), a condition
+     * qu'une colonne de montant confirme qu'il s'agit bien d'un en-tete ; -1
+     * si la ligne n'en est pas un.
+     */
+    private static int dateColumn(List<String> columns) {
+        if (columns.getFirst().startsWith("date")) return 0;
+        boolean hasAmount = amountColumn(columns, AMOUNT_HEADERS) >= 0
+                || (amountColumn(columns, DEBIT_HEADERS) >= 0 && amountColumn(columns, CREDIT_HEADERS) >= 0);
+        if (!hasAmount) return -1;
+        return IntStream.range(0, columns.size())
+                .filter(i -> DATE_WORD.matcher(columns.get(i)).find())
+                .findFirst()
+                .orElse(-1);
     }
 
     private static boolean isDate(String raw) {
@@ -184,9 +249,9 @@ final class LecteurCsv {
      * positions connues selon le nombre de colonnes.
      */
     private static CsvLayout layoutFromHeader(String[] header) {
-        List<String> columns = Arrays.stream(header).map(LecteurCsv::normalizeHeader).toList();
-        int debitIdx = amountColumn(columns, List.of("debit"));
-        int creditIdx = amountColumn(columns, List.of("credit"));
+        List<String> columns = normalizedColumns(header);
+        int debitIdx = amountColumn(columns, DEBIT_HEADERS);
+        int creditIdx = amountColumn(columns, CREDIT_HEADERS);
         boolean separateColumns = debitIdx >= 0 && creditIdx >= 0 && debitIdx != creditIdx;
         // Colonne unique "Debit/Credit" : un montant signe comme un autre.
         int singleColumnIdx = debitIdx >= 0 && debitIdx == creditIdx ? debitIdx : -1;
@@ -197,10 +262,11 @@ final class LecteurCsv {
         }
 
         List<Integer> amountColumns = separateColumns ? List.of(debitIdx, creditIdx) : List.of(amountIdx);
+        int dateIdx = dateColumn(columns);
         int payeeIdx = column(columns, PAYEE_HEADERS);
-        if (payeeIdx < 0) payeeIdx = firstTextColumn(columns, amountColumns);
+        if (payeeIdx < 0) payeeIdx = firstTextColumn(columns, dateIdx, amountColumns);
         int memoIdx = column(columns, MEMO_HEADERS);
-        return new CsvLayout(0, payeeIdx, memoIdx == payeeIdx ? -1 : memoIdx,
+        return new CsvLayout(dateIdx, payeeIdx, memoIdx == payeeIdx ? -1 : memoIdx,
                 separateColumns ? -1 : amountIdx, column(columns, CATEGORY_HEADERS),
                 separateColumns ? debitIdx : -1, separateColumns ? creditIdx : -1);
     }
@@ -234,10 +300,11 @@ final class LecteurCsv {
         return name.startsWith("date") || name.contains("solde") || name.contains("balance");
     }
 
-    /** Colonne de libelle d'un en-tete au nom inconnu ("Date;Operation;Montant") : la premiere qui n'est ni date, ni solde, ni montant. */
-    private static int firstTextColumn(List<String> columns, List<Integer> amountColumns) {
-        return IntStream.range(0, columns.size())
-                .filter(i -> !amountColumns.contains(i) && !isDateOrBalanceColumn(columns.get(i)))
+    /** Colonne de libelle d'un en-tete au nom inconnu ("Date;Operation;Montant") : la premiere apres la date qui n'est ni date, ni solde, ni montant. */
+    private static int firstTextColumn(List<String> columns, int dateIdx, List<Integer> amountColumns) {
+        return IntStream.range(dateIdx + 1, columns.size())
+                .filter(i -> !amountColumns.contains(i) && !isDateOrBalanceColumn(columns.get(i))
+                        && !DATE_WORD.matcher(columns.get(i)).find())
                 .findFirst()
                 .orElse(-1);
     }
@@ -266,77 +333,121 @@ final class LecteurCsv {
         return hasNoAmount(raw) ? BigDecimal.ZERO : ValeursReleve.parseAmount(raw).abs();
     }
 
+    /** Format d'un CSV en cours d'import : colonnes, nombre minimal de colonnes d'une ligne de donnees et ordre jour/mois. */
+    private record CsvFormat(CsvLayout layout, int minRequiredFields, ValeursReleve.OrdreDate ordre) {}
+
     /**
-     * Decoupe une ligne CSV sur ';' en respectant les guillemets : un libelle
-     * bancaire entre guillemets peut contenir lui-meme un ';' ("VIR SEPA ACME;
-     * REF 2024-03"), qu'un simple split decoupait en deux, decalant toutes les
-     * colonnes suivantes (montant lu dans la mauvaise colonne). Les guillemets
-     * entourant un champ sont retires, et "" a l'interieur d'un champ entre
-     * guillemets vaut un guillemet (RFC 4180). Le contenu n'est pas rogne :
-     * voir csvField/stripQuotes.
+     * Separateur du fichier : celui qui fait apparaitre, le plus tot dans le
+     * fichier, un en-tete ou une ligne commencant par une date. Les lignes de
+     * metadonnees qui precedent ("Titulaire : DUPONT, Jean") ne comptent donc
+     * pas : se fier a la premiere ligne faisait lire tout le fichier avec leur
+     * virgule, et rejeter chaque operation. Sans ligne reconnue, repli sur ce
+     * que contient la premiere ligne.
      */
+    static char detectSeparator(List<String> lines) {
+        for (String line : lines) {
+            for (char separator : SEPARATORS) {
+                String[] fields = splitCsvLine(line, separator);
+                if (isHeader(fields) || isDatedRow(fields)) return separator;
+            }
+        }
+        String first = lines.stream().filter(l -> !l.isBlank()).findFirst().orElse("");
+        return SEPARATORS.stream()
+                .filter(separator -> splitCsvLine(first, separator).length > 1)
+                .findFirst()
+                .orElse(';');
+    }
+
     static String[] splitCsvLine(String line) {
         return splitCsvLine(line, ';');
     }
 
-    /** Format d'un CSV en cours d'import : colonnes, separateur et nombre minimal de colonnes d'une ligne de donnees. */
-    private record CsvFormat(CsvLayout layout, char separator, int minRequiredFields) {}
-
-    /**
-     * Separateur du fichier, deduit de sa premiere ligne non vide (hors
-     * texte entre guillemets) : ';' (HomeBank et la plupart des banques
-     * francaises) s'il y en a un, sinon tabulation, sinon ',' (export de
-     * certaines banques en ligne ou d'un tableur anglophone). Sans cette
-     * detection, un CSV a virgules etait lu comme une seule colonne et
-     * toutes ses lignes partaient en erreur « nombre de colonnes insuffisant ».
-     */
-    static char detectSeparator(List<String> lines) {
-        String first = lines.stream().filter(l -> !l.isBlank()).findFirst().orElse("");
-        boolean inQuotes = false;
-        boolean hasTab = false;
-        boolean hasComma = false;
-        for (int i = 0; i < first.length(); i++) {
-            char c = first.charAt(i);
-            if (c == '"') {
-                inQuotes = !inQuotes;
-            } else if (!inQuotes) {
-                if (c == ';') return ';';
-                hasTab |= c == '\t';
-                hasComma |= c == ',';
-            }
-        }
-        if (hasTab) return '\t';
-        return hasComma ? ',' : ';';
+    /** Champs d'une ligne CSV (voir split). Le contenu n'est pas rogne : voir csvField. */
+    static String[] splitCsvLine(String line, char separator) {
+        return split(line, separator).fields().toArray(String[]::new);
     }
 
-    static String[] splitCsvLine(String line, char separator) {
+    /** Champs d'un enregistrement ; `unclosedQuote` : l'un d'eux commence par un guillemet jamais referme. */
+    private record Decoupage(List<String> fields, boolean unclosedQuote) {}
+
+    /**
+     * Decoupe une ligne CSV en respectant les guillemets : un libelle bancaire
+     * entre guillemets peut contenir lui-meme le separateur ("VIR SEPA ACME;
+     * REF 2024-03"), qu'un simple split decoupait en deux, decalant toutes les
+     * colonnes suivantes (montant lu dans la mauvaise colonne). Les guillemets
+     * entourant un champ sont retires, et "" a l'interieur d'un champ entre
+     * guillemets vaut un guillemet (RFC 4180). Un guillemet n'encadre un champ
+     * qu'a son debut, et seulement s'il est referme : isole dans un libelle
+     * (PIZZA 12" MAXI), c'est un caractere comme un autre ; il avalait sinon
+     * la fin de la ligne, montant compris.
+     */
+    private static Decoupage split(String line, char separator) {
         List<String> fields = new ArrayList<>();
-        StringBuilder current = new StringBuilder();
+        boolean unclosedQuote = false;
+        int start = 0;
+        while (start <= line.length()) {
+            int opening = skipSpaces(line, start);
+            boolean quoted = opening < line.length() && line.charAt(opening) == '"';
+            int closing = quoted ? closingQuote(line, opening + 1, separator) : -1;
+            unclosedQuote |= quoted && closing < 0;
+            int end = line.indexOf(separator, closing < 0 ? start : closing + 1);
+            if (end < 0) end = line.length();
+            String raw = line.substring(start, end);
+            fields.add(closing < 0 || !hasOddQuoteCount(raw)
+                    ? withoutPairedQuotes(raw)
+                    : line.substring(opening + 1, closing).replace("\"\"", "\""));
+            start = end + 1;
+        }
+        return new Decoupage(fields, unclosedQuote);
+    }
+
+    private static boolean hasOddQuoteCount(String text) {
+        return text.chars().filter(c -> c == '"').count() % 2 == 1;
+    }
+
+    /**
+     * Texte d'un champ sans ses paires de guillemets, "" entre guillemets
+     * valant un guillemet. Celles du milieu d'un libelle (CAFE "LE BON") sont
+     * retirees aussi : les lignes deja importees et les motifs de tiers sont
+     * enregistres sans elles, et ne seraient plus reconnus. Un guillemet
+     * isole reste tel quel.
+     */
+    private static String withoutPairedQuotes(String raw) {
+        if (hasOddQuoteCount(raw)) return raw;
+        StringBuilder text = new StringBuilder();
         boolean inQuotes = false;
         int i = 0;
-        while (i < line.length()) {
-            char c = line.charAt(i);
-            if (inQuotes) {
-                if (c != '"') {
-                    current.append(c);
-                } else if (i + 1 < line.length() && line.charAt(i + 1) == '"') {
-                    current.append('"');
-                    i++; // guillemet double "" : un seul guillemet dans la valeur
-                } else {
-                    inQuotes = false;
-                }
-            } else if (c == '"') {
-                inQuotes = true;
-            } else if (c == separator) {
-                fields.add(current.toString());
-                current.setLength(0);
+        while (i < raw.length()) {
+            char c = raw.charAt(i);
+            if (c != '"') {
+                text.append(c);
+            } else if (inQuotes && i + 1 < raw.length() && raw.charAt(i + 1) == '"') {
+                text.append('"');
+                i++; // guillemet double "" : un seul guillemet dans la valeur
             } else {
-                current.append(c);
+                inQuotes = !inQuotes;
             }
             i++;
         }
-        fields.add(current.toString());
-        return fields.toArray(String[]::new);
+        return text.toString();
+    }
+
+    /** Guillemet fermant d'un champ : suivi du separateur ou de la fin de ligne, les autres font partie du texte ; -1 s'il n'y en a pas. */
+    private static int closingQuote(String line, int from, char separator) {
+        int i = line.indexOf('"', from);
+        while (i >= 0) {
+            int next = skipSpaces(line, i + 1);
+            if (next == line.length() || line.charAt(next) == separator) return i;
+            boolean escaped = line.charAt(i + 1) == '"';
+            i = line.indexOf('"', escaped ? i + 2 : i + 1);
+        }
+        return -1;
+    }
+
+    private static int skipSpaces(String line, int from) {
+        int i = from;
+        while (i < line.length() && line.charAt(i) == ' ') i++;
+        return i;
     }
 
     /** Valeur d'un champ CSV a une position donnee, guillemets et espaces retires ; "" si la colonne n'existe pas pour ce format. */

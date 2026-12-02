@@ -99,6 +99,9 @@ export function downloadCsv(fileName, csvText) {
   downloadBlob(fileName, new Blob(['﻿', csvText], { type: 'text/csv;charset=utf-8' }))
 }
 
+/** Délai avant de libérer l'URL d'un fichier téléchargé, largement suffisant pour que le téléchargement démarre. */
+const REVOKE_DELAY_MS = 60_000
+
 /** Fait enregistrer un fichier (Blob) par le navigateur sous le nom donné. */
 export function downloadBlob(fileName, blob) {
   const url = URL.createObjectURL(blob)
@@ -108,5 +111,7 @@ export function downloadBlob(fileName, blob) {
   document.body.appendChild(link)
   link.click()
   link.remove()
-  URL.revokeObjectURL(url)
+  // Libérée après coup : révoquée dans la foulée du clic, l'URL pouvait
+  // annuler le téléchargement avant qu'il ne démarre (Firefox, Safari).
+  setTimeout(() => URL.revokeObjectURL(url), REVOKE_DELAY_MS)
 }

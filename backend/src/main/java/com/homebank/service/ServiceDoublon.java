@@ -92,18 +92,30 @@ public class ServiceDoublon {
         List<List<Transaction>> certain = candidates.stream()
                 .collect(Collectors.groupingBy(this::duplicateGroupKey, LinkedHashMap::new, Collectors.toList()))
                 .values().stream()
-                .filter(group -> group.size() > 1)
+                .filter(group -> group.size() > 1 && !onlyTransferSides(group))
                 .toList();
 
         List<List<Transaction>> probable = candidates.stream()
                 .collect(Collectors.groupingBy(this::looseDuplicateGroupKey, LinkedHashMap::new, Collectors.toList()))
                 .values().stream()
-                .filter(group -> group.size() > 1)
+                .filter(group -> group.size() > 1 && !onlyTransferSides(group))
                 // Meme tiers partout : deja liste parmi les "certains" (meme cle).
                 .filter(group -> !samePayeeForAll(group) && payeesMayBeSameMerchant(group))
                 .toList();
 
         return new DuplicateGroups(certain, probable);
+    }
+
+    /**
+     * Groupe fait uniquement de cotes de virements internes : deux virements
+     * identiques le meme jour (2 x 50 EUR vers le livret) sont deux operations
+     * voulues, saisies a la main et jamais importees, et sans tiers ils
+     * passaient pour des doublons « certains », sur chacun des deux comptes.
+     * Un virement et une ligne importee du releve restent compares (doublon
+     * probable : la meme operation saisie puis importee).
+     */
+    private static boolean onlyTransferSides(List<Transaction> group) {
+        return group.stream().allMatch(Transaction::isInternalTransfer);
     }
 
     /**
@@ -117,14 +129,15 @@ public class ServiceDoublon {
      * Ignore les virements internes (jamais un remboursement au sens metier,
      * et de toute facon sans tiers).
      * <p>
-     * S'il y a plusieurs depenses du meme montant mais un seul remboursement
-     * (ex : 5 pleins d'essence a -50€ chez le meme tiers, un seul rembourse),
-     * une seule paire est formee, avec la depense la plus RECENTE parmi
-     * celles pas deja appariees (la plus probable d'etre celle concernee par
-     * le remboursement) : les autres depenses du meme montant ne sont pas
-     * proposees. S'il y a plusieurs remboursements, chacun forme sa propre
-     * paire avec la depense la plus recente restante, en repetant l'operation
-     * (2e remboursement <-> 2e depense la plus recente, etc.).
+     * S'il y a plusieurs depenses du meme montant (ex : un abonnement a
+     * -9,99€ chaque mois, rembourse une fois), chaque remboursement, du plus
+     * ancien au plus recent, est apparie a la depense pas encore appariee la
+     * plus proche AVANT lui (ou du meme jour) : c'est elle qu'il rembourse.
+     * Les autres depenses du meme montant ne sont pas proposees, et un
+     * remboursement sans depense anterieure non plus. La depense la plus
+     * recente de toutes etait retenue, meme posterieure au remboursement :
+     * « Supprimer la paire » effacait alors une depense bien reelle (celle de
+     * novembre pour un remboursement de septembre).
      */
     private List<GroupeDoublonDTO> findReimbursementGroups(List<Transaction> all) {
         Map<Long, List<Transaction>> byPayee = all.stream()
@@ -132,31 +145,52 @@ public class ServiceDoublon {
                 .filter(t -> !t.isInternalTransfer() && !t.isBalanceAdjustment())
                 .collect(Collectors.groupingBy(t -> t.getPayee().getId()));
 
-        Comparator<Transaction> mostRecentFirst =
-                Comparator.comparing(Transaction::getDate).thenComparing(Transaction::getId).reversed();
-
         List<GroupeDoublonDTO> groups = new ArrayList<>();
         for (List<Transaction> payeeTransactions : byPayee.values()) {
             Map<BigDecimal, List<Transaction>> byAbsAmount = payeeTransactions.stream()
                     .collect(Collectors.groupingBy(t -> t.getAmount().abs().setScale(2, RoundingMode.HALF_UP)));
 
             for (List<Transaction> sameAbsAmount : byAbsAmount.values()) {
-                List<Transaction> expenses = sameAbsAmount.stream()
-                        .filter(t -> t.getAmount().signum() < 0)
-                        .sorted(mostRecentFirst)
-                        .toList();
-                List<Transaction> reimbursements = sameAbsAmount.stream()
-                        .filter(t -> t.getAmount().signum() > 0)
-                        .sorted(mostRecentFirst)
-                        .toList();
-
-                int pairCount = Math.min(expenses.size(), reimbursements.size());
-                for (int i = 0; i < pairCount; i++) {
-                    groups.add(buildDuplicateGroup(List.of(expenses.get(i), reimbursements.get(i)), false, true));
+                for (List<Transaction> pair : expenseReimbursementPairs(sameAbsAmount)) {
+                    groups.add(buildDuplicateGroup(pair, false, true));
                 }
             }
         }
         return groups;
+    }
+
+    /** Ordre chronologique, id a date egale (ordre de saisie). */
+    private static final Comparator<Transaction> CHRONOLOGICAL =
+            Comparator.comparing(Transaction::getDate)
+                    .thenComparing(Transaction::getId, Comparator.nullsLast(Comparator.naturalOrder()));
+
+    /**
+     * Paires [depense, remboursement] d'un meme tiers et d'un meme montant
+     * absolu : chaque remboursement, dans l'ordre chronologique, prend la
+     * depense restante la plus proche avant lui ou du meme jour (voir
+     * findReimbursementGroups).
+     */
+    static List<List<Transaction>> expenseReimbursementPairs(List<Transaction> sameAbsAmount) {
+        List<Transaction> expenses = new ArrayList<>(sameAbsAmount.stream()
+                .filter(t -> t.getAmount().signum() < 0)
+                .sorted(CHRONOLOGICAL)
+                .toList());
+        List<Transaction> reimbursements = sameAbsAmount.stream()
+                .filter(t -> t.getAmount().signum() > 0)
+                .sorted(CHRONOLOGICAL)
+                .toList();
+
+        List<List<Transaction>> pairs = new ArrayList<>();
+        for (Transaction reimbursement : reimbursements) {
+            int closest = -1;
+            for (int i = 0; i < expenses.size() && !expenses.get(i).getDate().isAfter(reimbursement.getDate()); i++) {
+                closest = i;
+            }
+            if (closest >= 0) {
+                pairs.add(List.of(expenses.remove(closest), reimbursement));
+            }
+        }
+        return pairs;
     }
 
     /**

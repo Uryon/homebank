@@ -2,7 +2,7 @@
   <!-- Barre flottante en bas de l'écran : reste visible même quand on coche
        des lignes loin dans la liste. -->
   <Transition name="bulk-bar">
-    <div v-if="count" class="bulk-bar" role="region" aria-label="Actions sur la sélection">
+    <section v-if="count" class="bulk-bar" aria-label="Actions sur la sélection">
       <span class="bulk-count" aria-live="polite">{{ pluralize(count, 'sélectionnée', 'sélectionnées') }}</span>
       <span class="bulk-total" :class="total >= 0 ? 'positive' : 'negative'">
         {{ formatAmount(total) }}
@@ -15,7 +15,7 @@
       <button class="bulk-close" type="button" title="Désélectionner tout (Échap)" aria-label="Désélectionner tout" @click="$emit('clear')">
         <Icon name="x" size="sm" />
       </button>
-    </div>
+    </section>
   </Transition>
 </template>
 
@@ -23,6 +23,7 @@
 /** Actions sur les transactions cochées (nombre, somme, modifier, supprimer, tout désélectionner). */
 import Icon from './Icon.vue'
 import { formatAmount, pluralize } from '../services/format'
+import { noPayload } from '../services/emitValidators'
 
 defineProps({
   /** Nombre de transactions sélectionnées ; 0 masque la barre. */
@@ -32,7 +33,7 @@ defineProps({
   deleting: { type: Boolean, default: false }
 })
 
-defineEmits(['edit', 'delete', 'clear'])
+defineEmits({ edit: noPayload, delete: noPayload, clear: noPayload })
 </script>
 
 <style scoped>

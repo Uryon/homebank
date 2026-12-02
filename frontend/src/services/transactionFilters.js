@@ -1,6 +1,6 @@
 import { formatAmount } from './format'
 import { needsCategory } from './categories'
-import { matchesAmountQuery, matchesSearchTerm, normalizeSearch, parseSearchTerms } from './search'
+import { matchesAmountQuery, matchesSearchTerm, normalizeSearch, parseSearchTerms, withAmountCents } from './search'
 
 /**
  * Filtrage de la page Transactions, en trois étapes mémoïsées séparément par
@@ -32,6 +32,8 @@ export function buildSearchIndex(transactions, categoryLabelById, categoryNameBy
       bankLabelNormalized: normalizeSearch(t.bankLabel),
       rawAmount: String(t.amount ?? '').toLowerCase(),
       absAmount: String(Math.abs(t.amount ?? 0)),
+      // Montant en centimes, comparé à un critère qui est un montant (voir withAmountCents).
+      amountCents: t.amount == null ? null : Math.round(Number(t.amount) * 100),
       // Montant formaté (« 0,60 € ») avec un point décimal : « 0,60 » et
       // « 0.60 » trouvent tous deux 0,60 € (rawAmount vaut « 0.6 »).
       amountFormattedNormalized: normalizeSearch(formatAmount(t.amount)).replace(',', '.')
@@ -65,7 +67,7 @@ export function filterByStatusAndPeriod(transactions, { pendingOnly, uncategoriz
  */
 export function filterBySearch(transactions, query, amountQuery, searchIndex) {
   if (amountQuery) return transactions.filter(t => matchesAmountQuery(t, amountQuery))
-  const terms = parseSearchTerms(query)
+  const terms = parseSearchTerms(query).map(withAmountCents)
   if (!terms.length) return transactions
   return transactions.filter(t => {
     const fields = searchIndex.get(t.id)

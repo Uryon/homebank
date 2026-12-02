@@ -79,8 +79,26 @@ export function useTransactionCreation({ entryAccounts, filterAccount, load, set
     }
   }
 
-  /** Enregistre le formulaire validé par TransactionCreateModal.vue. */
+  /**
+   * Enregistrement en cours : un double clic sur « Enregistrer » envoyait
+   * deux créations avant le retour de la première (la recherche d'une
+   * transaction identique ne la voyait pas encore), d'où deux transactions.
+   */
+  const creating = ref(false)
+
+  /** Enregistre le formulaire validé par TransactionCreateModal.vue (un seul envoi à la fois). */
   async function save(form) {
+    if (creating.value) return
+    creating.value = true
+    try {
+      await createFrom(form)
+    } finally {
+      creating.value = false
+    }
+  }
+
+  /** Création proprement dite, avec confirmation d'une saisie en double probable. */
+  async function createFrom(form) {
     const payload = transactionPayloadFrom(form)
     // Double saisie probable : confirmation explicite plutôt que refus (deux
     // achats identiques le même jour restent possibles).
@@ -110,5 +128,5 @@ export function useTransactionCreation({ entryAccounts, filterAccount, load, set
     }
   }
 
-  return { newTransactionDraft, openCreate, duplicateTransaction, save }
+  return { newTransactionDraft, openCreate, duplicateTransaction, save, creating }
 }

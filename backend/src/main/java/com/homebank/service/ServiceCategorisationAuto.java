@@ -18,8 +18,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import java.util.HashMap;
-
 /**
  * Categorisation automatique des tiers et de leurs transactions encore sans
  * categorie, a partir des categories deja choisies (page Tiers).
@@ -94,7 +92,9 @@ public class ServiceCategorisationAuto {
      * ou si la seule categorie trouvee est masquee.
      */
     private static Categorie resolveTargetCategory(Tiers payee, List<Transaction> transactions, List<Tiers> payeesToSave) {
-        if (payee.getCategory() != null) return payee.getCategory();
+        // Categorie du tiers masquee : meme regle que pour une categorie deduite
+        // (ci-dessous), elle n'est plus proposee a la saisie et ne se propage pas.
+        if (payee.getCategory() != null) return payee.getCategory().isHidden() ? null : payee.getCategory();
 
         Set<Categorie> distinctCategories = new HashSet<>();
         for (Transaction t : transactions) {

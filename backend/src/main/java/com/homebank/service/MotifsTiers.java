@@ -13,11 +13,6 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
 
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
-import java.util.regex.PatternSyntaxException;
-
 /**
  * Motifs de reconnaissance des tiers : normalisation, motifs simples et a
  * jokers (*), motifs prepares une fois pour toutes, et nom/motif suggeres
@@ -179,20 +174,38 @@ final class MotifsTiers {
      * pour chaque tiers et chaque ligne d'un import (des millions de fois), et
      * redecoupait, normalisait et recompilait le meme motif a chaque appel.
      */
-    record MotifPrepare(List<String> texts, List<Pattern> wildcards, boolean matchesEverything) {
+    record MotifPrepare(List<String> texts, List<Joker> wildcards, boolean matchesEverything) {
         private static final MotifPrepare VIDE = new MotifPrepare(List.of(), List.of(), false);
+        /** Precision d'un motif qui ne reconnait pas le libelle. */
+        static final int AUCUNE = -1;
 
         boolean reconnait(LibelleCompare label) {
-            if (matchesEverything) return true;
+            return precision(label) != AUCUNE;
+        }
+
+        /**
+         * Nombre de caracteres du plus long morceau du motif qui reconnait le
+         * libelle (etoiles non comptees), AUCUNE s'il ne le reconnait pas :
+         * entre « Carrefour » et « Carrefour Market », qui reconnaissent tous
+         * deux « CB CARREFOUR MARKET », le second est le plus precis.
+         */
+        int precision(LibelleCompare label) {
+            if (matchesEverything) return 0;
+            int best = AUCUNE;
             for (String text : texts) {
-                if (label.lower().contains(text)) return true;
+                if (text.length() > best && label.lower().contains(text)) best = text.length();
             }
-            for (Pattern wildcard : wildcards) {
-                if (wildcard.matcher(label.normalized()).find()) return true;
+            for (Joker wildcard : wildcards) {
+                if (wildcard.lettres() > best && wildcard.expression().matcher(label.normalized()).find()) {
+                    best = wildcard.lettres();
+                }
             }
-            return false;
+            return best;
         }
     }
+
+    /** Morceau de motif a etoile(s) compile, et son nombre de caracteres hors etoiles (voir MotifPrepare#precision). */
+    record Joker(Pattern expression, int lettres) {}
 
     /** Borne de securite du cache : largement au-dessus du nombre de tiers d'un utilisateur. */
     private static final int MAX_MOTIFS_PREPARES = 20_000;
@@ -213,9 +226,10 @@ final class MotifsTiers {
      * plus arriver avec le systeme "joker") : segment ignore, mais l'anomalie
      * est tracee plutot que masquee.
      */
-    static void addWildcard(List<Pattern> wildcards, String core, String rawPart) {
+    static void addWildcard(List<Joker> wildcards, String core, String rawPart) {
         try {
-            wildcards.add(Pattern.compile(wildcardToRegex(core), Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE));
+            Pattern expression = Pattern.compile(wildcardToRegex(core), Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
+            wildcards.add(new Joker(expression, core.replace("*", "").length()));
         } catch (PatternSyntaxException e) {
             log.warn("Motif de tiers invalide ignore : \"{}\" ({})", rawPart, e.getMessage());
         }
@@ -223,7 +237,7 @@ final class MotifsTiers {
 
     static MotifPrepare preparerMotif(String patternField) {
         List<String> texts = new ArrayList<>();
-        List<Pattern> wildcards = new ArrayList<>();
+        List<Joker> wildcards = new ArrayList<>();
         for (String rawPart : patternField.split(";")) {
             String part = normalizeWhitespace(rawPart);
             if (part == null || part.isEmpty()) continue;
@@ -282,15 +296,22 @@ final class MotifsTiers {
 
     /**
      * Le tiers est-il encore tel que cree automatiquement (sans categorie ni
-     * montant, motif = nom ou prefixe bancaire + nom, voir suggestFromBankLabel) ?
-     * Un tiers renomme, complete ou dont le motif a ete retouche ne l'est plus.
+     * montant, motif = nom, ou un ou plusieurs « prefixe bancaire + nom »
+     * separes par « ; », voir suggestFromBankLabel et
+     * ServiceTiers#createFromBankLabel) ? Un tiers renomme, complete ou dont
+     * le motif a ete retouche ne l'est plus.
      */
     static boolean isAutoCreatedState(Tiers payee) {
         if (payee.getCategory() != null || payee.getAmount() != null) return false;
         String pattern = payee.getPattern();
         String name = payee.getName();
-        return pattern.equals(defaultPattern(name))
-                || BANK_PREFIXES.stream().anyMatch(prefix -> pattern.equalsIgnoreCase(defaultPattern(prefix + " " + name)));
+        if (pattern.equals(defaultPattern(name))) return true;
+        for (String segment : pattern.split(";", -1)) {
+            boolean prefixedName = BANK_PREFIXES.stream()
+                    .anyMatch(prefix -> segment.equalsIgnoreCase(defaultPattern(prefix + " " + name)));
+            if (!prefixedName) return false;
+        }
+        return true;
     }
 
     private MotifsTiers() {

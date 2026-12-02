@@ -64,6 +64,7 @@
  */
 import { ref, computed, onMounted, onBeforeUnmount, watch } from 'vue'
 import Icon from './Icon.vue'
+import { isOptionalNumber } from '../services/emitValidators'
 
 const props = defineProps({
   month: { type: Number, default: null },
@@ -74,7 +75,12 @@ const props = defineProps({
   availableYears: { type: Array, default: () => [] }
 })
 
-const emit = defineEmits(['update:month', 'update:year'])
+const emit = defineEmits({
+  /** Mois choisi (1-12), null pour « tous les mois ». */
+  'update:month': isOptionalNumber,
+  /** Année choisie, null pour « toutes les années ». */
+  'update:year': isOptionalNumber
+})
 
 const MONTHS = [
   { value: 1, short: 'Jan', label: 'Janvier' },
