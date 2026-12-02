@@ -1,6 +1,6 @@
 <template>
-  <div class="modal-overlay" @click.self="$emit('close')">
-    <div v-dialog="() => $emit('close')" class="modal" role="dialog" aria-modal="true">
+  <dialog v-dialog="() => $emit('close')" class="modal-overlay" @click.self="$emit('close')">
+    <div class="modal">
       <h2>Diviser la transaction</h2>
       <div class="text-hint modal-hint">
         {{ transaction.payee || 'Sans tiers' }} · {{ formatDate(transaction.date) }} ·
@@ -64,7 +64,7 @@
         </button>
       </div>
     </div>
-  </div>
+  </dialog>
 </template>
 
 <script setup>

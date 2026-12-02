@@ -1,6 +1,6 @@
 <template>
-  <div class="modal-overlay" @click.self="$emit('close')">
-    <div v-dialog="() => $emit('close')" class="modal bulk-edit-modal inline-edit-fields" role="dialog" aria-modal="true">
+  <dialog v-dialog="() => $emit('close')" class="modal-overlay" @click.self="$emit('close')">
+    <div class="modal bulk-edit-modal inline-edit-fields">
       <h2>Modifier {{ countLabel }}</h2>
       <div class="text-hint modal-hint">
         Modifiez uniquement les champs à changer : un champ non touché reste inchangé sur chaque transaction.
@@ -86,7 +86,7 @@
         </div>
       </div>
     </div>
-  </div>
+  </dialog>
 </template>
 
 <script setup>

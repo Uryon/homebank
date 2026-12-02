@@ -482,6 +482,27 @@ table input:not([type="checkbox"]):focus, table select:focus,
 }
 
 /* ---------------- Modales ---------------- */
+/*
+ * Les fenêtres sont des <dialog> ouverts par showModal() (directive v-dialog) :
+ * l'élément <dialog> est le voile plein écran (.modal-overlay, .feedback-overlay,
+ * .palette-overlay), la fenêtre visible est à l'intérieur. Styles par défaut du
+ * navigateur neutralisés : taille ajustée au contenu et centrée, bordure,
+ * marges, couleur système, défilement, voile ::backdrop gris.
+ * Le display de chaque voile (flex/grid, plus fort que le « display: none »
+ * d'un <dialog> fermé) le garde affiché pendant son animation de sortie,
+ * après close() (voir directives/dialog.js).
+ */
+dialog.modal-overlay, dialog.feedback-overlay, dialog.palette-overlay {
+    width: auto; height: auto;
+    max-width: none; max-height: none;
+    margin: 0;
+    border: 0;
+    color: inherit;
+    overflow: visible;
+}
+dialog.modal-overlay::backdrop, dialog.feedback-overlay::backdrop, dialog.palette-overlay::backdrop {
+    background: transparent;
+}
 .modal-overlay {
     position: fixed; inset: 0;
     display: flex; align-items: center; justify-content: center;
