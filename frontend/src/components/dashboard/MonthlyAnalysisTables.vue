@@ -4,7 +4,7 @@
     <div class="section-body">
     <AnalysisLegend description="Revenus, dépenses et solde par mois." :has-forecast="hasForecastMonths" />
 
-    <div v-if="analysis" class="monthly-analysis-wrap">
+    <div v-if="analysis" v-scroll-to-latest="latestMonthKey" class="monthly-analysis-wrap">
       <table v-grid-nav class="monthly-analysis-table" aria-describedby="grid-nav-hint">
         <thead>
           <tr>
@@ -55,7 +55,7 @@
     <div class="section-body">
     <AnalysisLegend description="Évolution mensuelle par catégorie et sous-catégorie." :has-forecast="hasForecastMonths" />
 
-    <div v-if="analysis" class="monthly-analysis-wrap">
+    <div v-if="analysis" v-scroll-to-latest="latestMonthKey" class="monthly-analysis-wrap">
       <table v-grid-nav class="monthly-analysis-table" aria-describedby="grid-nav-hint">
         <thead>
           <tr>
@@ -167,6 +167,7 @@ import AnalysisLegend from '../AnalysisLegend.vue'
 import Icon from '../Icon.vue'
 import SectionToggle from './SectionToggle.vue'
 import { useCollapsibleSection } from '../../services/collapsibleSections'
+import { vScrollToLatest } from '../../directives/scrollToLatest'
 
 const props = defineProps({
   /** Rapport d'analyse mensuelle, null pendant le premier chargement. */
@@ -200,6 +201,8 @@ const CHANGE_COLUMN_TITLE = 'Évolution par rapport aux mêmes 12 mois un an plu
 const NO_FILTER = Object.freeze({})
 
 const analysisMonths = computed(() => props.analysis?.months || [])
+/** Dernier mois de la fenêtre : les tableaux s'ouvrent sur lui (voir directives/scrollToLatest.js). */
+const latestMonthKey = computed(() => analysisMonths.value.at(-1)?.key ?? null)
 const incomeGroups = computed(() => analysisGroup(props.analysis?.income || [], analysisMonths.value))
 const expenseGroups = computed(() => analysisGroup(props.analysis?.expenses || [], analysisMonths.value))
 

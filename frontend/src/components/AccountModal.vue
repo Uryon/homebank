@@ -44,7 +44,7 @@
       <div class="modal-actions">
         <button v-if="isEdit" class="btn danger modal-actions-start" @click="remove">Supprimer</button>
         <button class="btn secondary" @click="$emit('close')">Annuler</button>
-        <button class="btn" :disabled="saving" @click="save">{{ saving ? 'Enregistrement…' : 'Enregistrer' }}</button>
+        <button class="btn" data-dialog-submit :disabled="saving" @click="save">{{ saving ? 'Enregistrement…' : 'Enregistrer' }}</button>
       </div>
     </div>
   </dialog>

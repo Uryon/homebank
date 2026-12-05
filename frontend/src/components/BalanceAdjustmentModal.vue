@@ -25,7 +25,7 @@
 
       <div class="adjust-actions">
         <button class="btn secondary" @click="$emit('close')">Annuler</button>
-        <button class="btn" :disabled="saving" @click="save">
+        <button class="btn" data-dialog-submit :disabled="saving" @click="save">
           {{ saving ? 'Enregistrement…' : 'Actualiser le solde' }}
         </button>
       </div>

@@ -59,7 +59,7 @@
 
       <div class="modal-actions">
         <button class="btn secondary" @click="$emit('close')">Annuler</button>
-        <button class="btn" :disabled="saving" @click="submit">
+        <button class="btn" data-dialog-submit :disabled="saving" @click="submit">
           {{ saving ? 'Division…' : 'Diviser' }}
         </button>
       </div>

@@ -26,7 +26,7 @@
             <div class="duplicate-summary">
               <strong>{{ group.transactions[0].payee || 'Sans tiers' }}</strong>
               · {{ formatAmount(group.transactions[0].amount) }}
-              · {{ formatDate(group.transactions[0].date) }}
+              · <span class="duplicate-summary-date">{{ formatDate(group.transactions[0].date) }}</span>
             </div>
             <div class="duplicate-count">{{ group.transactions.length }} occurrences identiques</div>
           </div>
@@ -333,6 +333,10 @@ onReconnect(() => dataStore.state.loadFailed, () => { if (loadError.value) load(
   font-size: 15px;
 }
 
+.duplicate-summary-date {
+  white-space: nowrap;
+}
+
 .duplicate-count {
   color: var(--text-muted);
   font-size: 13px;
@@ -459,6 +463,26 @@ onReconnect(() => dataStore.state.loadFailed, () => { if (loadError.value) load(
   .duplicate-row {
     flex-direction: column;
     align-items: stretch;
+  }
+  /* Résumé puis nombre d'occurrences l'un sous l'autre : côte à côte, le
+     résumé se coupait au milieu (date seule sur sa ligne). */
+  .duplicate-header {
+    flex-direction: column;
+    gap: 2px;
+  }
+  /* Détails d'une occurrence (compte, tiers, catégorie, statut) : passent à
+     la ligne au lieu de déborder de la carte. */
+  .duplicate-row-info {
+    flex-wrap: wrap;
+    row-gap: 4px;
+  }
+  /* Boutons de groupe : libellé sur une ligne, empilés s'ils ne tiennent pas côte à côte. */
+  .duplicate-actions {
+    flex-wrap: wrap;
+  }
+  .duplicate-actions .btn {
+    flex: 1 1 auto;
+    white-space: nowrap;
   }
 }
 </style>

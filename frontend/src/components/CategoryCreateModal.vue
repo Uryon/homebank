@@ -9,7 +9,7 @@
         </div>
         <div class="form-field">
           <label for="new-category-name">Nom</label>
-          <input id="new-category-name" v-model="form.name" maxlength="255" placeholder="Ex : Alimentation" v-bind="invalidAttrs('name')" @input="clear('name')" />
+          <input id="new-category-name" v-model="form.name" autofocus maxlength="255" placeholder="Ex : Alimentation" v-bind="invalidAttrs('name')" @input="clear('name')" />
           <FieldError id="new-category-name-error" :message="errors.name" />
         </div>
         <div class="form-field">
@@ -34,7 +34,7 @@
       </div>
       <div class="modal-actions">
         <button class="btn secondary" @click="emit('cancel')">Annuler</button>
-        <button class="btn" :disabled="saving" @click="submit">{{ saving ? 'Enregistrement…' : 'Enregistrer' }}</button>
+        <button class="btn" data-dialog-submit :disabled="saving" @click="submit">{{ saving ? 'Enregistrement…' : 'Enregistrer' }}</button>
       </div>
     </div>
   </dialog>

@@ -406,12 +406,13 @@ public class ServiceImport {
     }
 
     static final String NO_OPERATION_FOUND = "Aucune opération trouvée dans ce fichier : vérifiez qu'il n'est pas vide"
-            + " et que le format choisi (CSV ou QIF) correspond bien au fichier.";
+            + " et qu'il s'agit bien d'un relevé CSV ou QIF.";
 
     /**
      * Fichier lu sans aucune ligne d'operation, ni importee, ni deja presente,
-     * ni en erreur : fichier vide, en-tete seule, ou mauvais format choisi
-     * (un CSV importe comme QIF n'a aucune section "!Type:Bank"). Sans ce
+     * ni en erreur : fichier vide, en-tete seule, ou fichier qui n'est pas un
+     * releve (le format est detecte par la page Import d'apres le contenu ;
+     * un CSV envoye comme QIF n'aurait aucune section "!Type:Bank"). Sans ce
      * message, l'ecran n'affichait que trois compteurs a zero, sans dire
      * pourquoi rien n'avait ete importe.
      */

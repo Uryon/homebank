@@ -160,7 +160,11 @@
               </td>
             </template>
             <template v-else>
-              <td class="cell-name">{{ p.name }}</td>
+              <td class="cell-name">
+                <span class="cell-name-text">{{ p.name }}</span>
+                <!-- Téléphone seulement (colonne Montant masquée) : distingue deux tiers de même nom. -->
+                <span v-if="p.amount != null" class="cell-name-amount" :title="'Reconnu seulement pour ' + formatAmount(p.amount)">{{ formatAmount(p.amount) }}</span>
+              </td>
               <td class="cell-pattern">
                 <span class="pattern-segments">
                   <code v-for="(segment, index) in patternSegmentsById.get(p.id)" :key="index">{{ segment }}</code>
@@ -173,6 +177,7 @@
                   class="usage-link"
                   :to="{ path: '/transactions', query: { search: transactionSearchForPayee(p) } }"
                   :title="'Voir les transactions de ' + p.name"
+                  :aria-label="usageLinkLabel(p)"
                   @click.stop
                 >
                   <span class="usage-count">{{ usageOf(p.id).count }}</span>
@@ -192,6 +197,7 @@
                   class="category-suggestion"
                   :disabled="applyingSuggestionId === p.id"
                   :title="suggestionByPayeeId.get(p.id).title"
+                  :aria-label="`Suggestion : ${suggestionByPayeeId.get(p.id).path} — appliquer à ${p.name}`"
                   @click.stop="applySuggestion(p)"
                 >
                   {{ applyingSuggestionId === p.id ? 'Application…' : `Suggestion : ${suggestionByPayeeId.get(p.id).path}` }}
@@ -391,6 +397,15 @@ function deleteTitle(payee) {
 /** Unité affichée après le nombre de transactions, seulement en disposition carte (téléphone) où la colonne n'a plus d'en-tête. */
 function usageUnitLabel(count) {
   return count > 1 ? 'transactions' : 'transaction'
+}
+
+/**
+ * Nom accessible du lien vers les transactions du tiers : sans lui, un
+ * lecteur d'écran lisait « 9transactions » (nombre et unité collés, l'unité
+ * étant d'ailleurs masquée sur grand écran), sans dire de quel tiers.
+ */
+function usageLinkLabel(payee) {
+  return `Voir ${pluralize(usageOf(payee.id).count, 'transaction', 'transactions')} de ${payee.name}`
 }
 
 /**
@@ -699,8 +714,14 @@ useRouteActions({ 'new-payee': openCreate })
  * pas une valeur deja actee.
  */
 .category-suggestion {
-  display: inline-flex;
-  align-items: center;
+  /* Suggestion trop longue pour la colonne : tronquée (texte complet dans
+     l'infobulle) au lieu de passer sous la colonne d'actions fixe. Pas
+     d'inline-flex : les points de suspension ne s'y appliquent pas. */
+  display: inline-block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: middle;
   border: 1px dashed var(--amber);
   background: var(--amber-dim);
   color: var(--amber);
@@ -781,6 +802,8 @@ tr.row-editing td.row-actions {
 .col-name { width: 21%; }
 .col-pattern { width: 18%; }
 .col-amount { width: 100px; }
+/* Montant repris dans la cellule du nom, sur téléphone seulement (voir @media plus bas). */
+.cell-name-amount { display: none; }
 .col-count { width: 118px; }
 .col-last-date { width: 104px; }
 .col-actions { width: 72px; }
@@ -838,15 +861,17 @@ tr.row-editing td.row-actions {
   .payees-table tbody tr:hover td:last-child { position: static; box-shadow: none; background: transparent; }
   .payees-table tr:not(.row-editing) td:is(.cell-pattern, .cell-amount) { display: none; }
   .payees-table td.cell-select { grid-area: 1 / 1; }
-  .payees-table td.cell-name { grid-area: 1 / 2 / 2 / 4; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .payees-table td.cell-name { grid-area: 1 / 2 / 2 / 4; font-weight: 600; min-width: 0; }
+  /* Nom tronqué au besoin, montant du tiers (colonne masquée ici) toujours visible à sa suite. */
+  .payees-table tr:not(.row-editing) td.cell-name { display: flex; align-items: baseline; gap: 6px; }
+  .cell-name-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .cell-name-amount { display: inline; flex-shrink: 0; font-weight: 500; font-variant-numeric: tabular-nums; color: var(--text-muted); }
   .payees-table td.row-actions { grid-area: 1 / 4; padding-top: 0; padding-bottom: 0; }
   .payees-table td.cell-category { grid-area: 2 / 2 / 3 / 5; padding-top: 0; padding-bottom: 2px; min-width: 0; }
   .payees-table td.usage-cell { grid-area: 3 / 2; padding-top: 2px; padding-right: 0; font-size: 13px; }
   .payees-table td.usage-date { grid-area: 3 / 3 / 4 / 5; padding-left: 0; overflow: hidden; text-overflow: ellipsis; }
   .payees-table td.usage-date::before { content: '· dernière le '; }
   .usage-unit { display: inline; margin-left: 0.25em; color: var(--text-muted); font-weight: 400; }
-  /* Suggestion trop longue : tronquée plutôt que d'élargir la carte. */
-  .category-suggestion { max-width: 100%; overflow: hidden; text-overflow: ellipsis; display: inline-block; }
   /* Survol absent sur téléphone : bouton de suppression toujours visible. */
   .payees-table .hover-actions .icon-btn { opacity: 1; }
 

@@ -25,7 +25,7 @@ describe('importOutcome', () => {
 
   it('avertit d\'un fichier vide', () => {
     expect(importOutcome({ imported: 0, duplicates: 0, skipped: 0 }))
-      .toEqual({ type: 'warning', message: 'Aucune transaction trouvée dans ce fichier : vérifiez le format choisi (CSV ou QIF).' })
+      .toEqual({ type: 'warning', message: "Aucune transaction trouvée dans ce fichier : vérifiez qu'il s'agit bien d'un relevé CSV ou QIF." })
   })
 
   it('ne met pas en cause le format quand le relevé est réimporté avec quelques erreurs', () => {
@@ -45,13 +45,16 @@ describe('formatFileSize', () => {
 describe('importFileProblem', () => {
   const fichier = (name, size) => ({ name, size })
 
-  it('accepte un fichier de la bonne extension, quelle que soit la casse', () => {
+  it('accepte un CSV ou un QIF détecté, quelle que soit l’extension', () => {
     expect(importFileProblem(fichier('releve.CSV', 2048), 'csv')).toBeNull()
     expect(importFileProblem(fichier('export.qif', 2048), 'qif')).toBeNull()
+    expect(importFileProblem(fichier('releve.txt', 2048), 'csv')).toBeNull()
   })
 
-  it('refuse une extension qui ne correspond pas au format choisi', () => {
-    expect(importFileProblem(fichier('releve.qif', 2048), 'csv')).toContain("n'est pas un .csv")
+  it('refuse un relevé OFX ou un fichier non textuel, avec la marche à suivre', () => {
+    expect(importFileProblem(fichier('releve.ofx', 2048), 'ofx')).toContain('OFX ne sont pas pris en charge')
+    expect(importFileProblem(fichier('releve.xlsx', 2048), 'binary')).toContain('CSV ou en QIF')
+    expect(importFileProblem(fichier('releve.csv', 2048), null)).toBe('Ce fichier ne peut pas être lu.')
   })
 
   it('refuse un fichier vide', () => {

@@ -40,7 +40,7 @@ export const SHORTCUT_GROUPS = [
     title: 'Champs Tiers et Catégorie',
     items: [
       { keys: [['↑'], ['↓']], label: 'Parcourir les suggestions' },
-      { keys: [['Entrée']], label: 'Choisir la suggestion surlignée' },
+      { keys: [['Entrée']], label: 'Choisir la suggestion surlignée ; liste fermée : enregistrer' },
       { keys: [['Échap']], label: 'Fermer la liste de suggestions' }
     ]
   },
@@ -59,6 +59,7 @@ export const SHORTCUT_GROUPS = [
       { keys: [['↑'], ['↓']], label: 'Palette : parcourir les résultats' },
       { keys: [['Entrée']], label: 'Palette : ouvrir le résultat choisi' },
       { keys: [['Tab'], ['Maj', 'Tab']], label: "Fenêtre : passer d'un champ à l'autre" },
+      { keys: [['Entrée']], label: 'Fenêtre de saisie : enregistrer depuis un champ (Tiers, Catégorie : une première Entrée choisit la suggestion)' },
       { keys: [['Échap']], label: 'Fermer la fenêtre ou la palette' }
     ]
   }

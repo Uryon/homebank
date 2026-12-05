@@ -673,9 +673,9 @@ const todayIso = toLocalIsoDate()
  * visible pendant ce temps), soldes des comptes compris (voir dataStore.js).
  * Le filtre compte s'applique ensuite seul, voir `transactions`. Les tiers
  * suivent : une saisie peut en créer un, une suppression en retirer un devenu
- * orphelin, et l'autocomplétion doit le refléter tout de suite.
+ * orphelin, et l'autocomplétion doit le refléter tout de suite. Un échec
+ * n'est pas propagé (voir refreshAfterSavedAction).
  */
-/** Rechargement après une action (voir refreshAfterSavedAction : un échec n'est pas propagé). */
 function load() {
   return refreshAfterSavedAction(() => Promise.all([dataStore.refreshTransactions(), dataStore.refreshPayees()]))
 }
@@ -1137,6 +1137,12 @@ useRouteActions({
     border-bottom: 1px solid var(--line);
   }
   .transactions-table .month-row th { grid-column: 1 / -1; }
+  /* Fond d'état (prévue, sélectionnée) porté par la carte entière : posé sur
+     chaque cellule, il laissait des bandes blanches là où la grille n'est pas
+     couverte (catégorie calée à droite, cellules de hauteurs différentes). */
+  .transactions-page .transactions-table tbody :deep(tr:is(.row-future, .row-selected) td) { background: transparent; }
+  .transactions-page .transactions-table tbody :deep(tr.row-future) { background: var(--ink-800); }
+  .transactions-page .transactions-table tbody :deep(tr.row-selected) { background: var(--row-selected); }
   .transactions-page .transactions-table tbody :deep(td) {
     border-bottom: 0;
     padding: 5px 8px;

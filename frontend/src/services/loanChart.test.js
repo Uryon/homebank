@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { loanBalanceChartConfig } from './loanChart'
 import {
   formatScheduleDate, loanPayload, markCurrentRow, ownedAmount, ownedPercent, progressPercent, termMonthsError,
-  totalMonthly, yearTickLabel
+  hasInsurance, maxYearTicks, totalMonthly, yearTickLabel
 } from './loanMath'
 
 const colors = { positive: '#0a0', accent: '#00a', grid: '#ccc', text: '#333', surface: '#fff' }
@@ -26,6 +26,9 @@ describe('calculs d’un prêt', () => {
     expect(progressPercent({ principal: 0 })).toBe(0)
     expect(totalMonthly(loan)).toBeCloseTo(1030.26)
     expect(totalMonthly({ monthlyPayment: 500 })).toBe(500)
+    expect(hasInsurance(loan)).toBe(true)
+    expect(hasInsurance({ monthlyPayment: 500, monthlyInsurance: 0 })).toBe(false)
+    expect(hasInsurance(null)).toBe(false)
   })
 
   it('durée : obligatoire et limitée à 600 mois, comme le backend', () => {
@@ -55,6 +58,35 @@ describe('calculs d’un prêt', () => {
     expect(labels[0]).toBe('2020')
     expect(labels.length).toBeLessThanOrEqual(13)
     expect(new Set(labels).size).toBe(labels.length)
+  })
+
+  it('axe : un prêt commencé en cours d’année n’a de repères qu’en janvier, à intervalles égaux', () => {
+    // Octobre 2023 → septembre 2043 : 20 ans, un repère tous les 2 ans.
+    const rows = Array.from({ length: 240 }, (_, i) => {
+      const month = 9 + i
+      return { date: `${2023 + Math.floor(month / 12)}-${String((month % 12) + 1).padStart(2, '0')}-05` }
+    })
+    const ticks = rows.map((r, i) => ({ label: yearTickLabel(rows, i), month: r.date.slice(5, 7) })).filter(t => t.label)
+
+    expect(ticks[0].label).toBe('2024')
+    expect(ticks.every(t => t.month === '01')).toBe(true)
+    expect(ticks.map(t => Number(t.label)).every((year, i, all) => i === 0 || year - all[i - 1] === 2)).toBe(true)
+  })
+
+  it('axe : moins de repères sur un graphique étroit (téléphone)', () => {
+    const rows = Array.from({ length: 240 }, (_, i) => ({ date: `${2024 + Math.floor(i / 12)}-${String((i % 12) + 1).padStart(2, '0')}-05` }))
+    const narrow = rows.map((_, i) => yearTickLabel(rows, i, maxYearTicks(310))).filter(Boolean)
+
+    expect(maxYearTicks(310)).toBe(4)
+    expect(maxYearTicks(1054)).toBe(12)
+    expect(maxYearTicks(0)).toBe(2)
+    expect(narrow.length).toBeLessThanOrEqual(4)
+    expect(narrow[0]).toBe('2024')
+  })
+
+  it('axe : un échéancier contenu dans une seule année garde son repère', () => {
+    const rows = [{ date: '2026-10-05' }, { date: '2026-11-05' }, { date: '2026-12-05' }]
+    expect(rows.map((_, i) => yearTickLabel(rows, i))).toEqual(['2026', '', ''])
   })
 })
 

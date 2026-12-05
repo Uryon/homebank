@@ -5,6 +5,7 @@ import lombok.Getter;
 import lombok.Setter;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.List;
 
 /**
@@ -21,5 +22,12 @@ public class SuggestionPeriodiqueDTO {
     private int count;
     private BigDecimal averageAmount;
     private int averageIntervalDays;
+    /** Date de la derniere occurrence de la serie. */
+    private LocalDate lastDate;
+    /**
+     * Faux si la serie s'est arretee : au moins deux occurrences attendues
+     * manquent depuis lastDate (voir ServiceSuggestionPeriodique#isOngoing).
+     */
+    private boolean ongoing;
     private List<TransactionDTO> transactions;
 }

@@ -1,3 +1,4 @@
+import { isImportableFormat } from './importFormat'
 /**
  * Interprétation du résultat d'un import CSV/QIF (ImportResult côté backend :
  * imported, duplicates, skipped, errors) pour la notification affichée
@@ -45,8 +46,8 @@ export function importOutcome(result) {
     }
   }
   if (imported === 0) {
-    // Fichier vide, en-tête seule ou mauvais format choisi (voir ServiceImport#reportFileWithoutOperation).
-    return { type: 'warning', message: 'Aucune transaction trouvée dans ce fichier : vérifiez le format choisi (CSV ou QIF).' }
+    // Fichier vide, en-tête seule ou fichier qui n'est pas un relevé (voir ServiceImport#reportFileWithoutOperation).
+    return { type: 'warning', message: "Aucune transaction trouvée dans ce fichier : vérifiez qu'il s'agit bien d'un relevé CSV ou QIF." }
   }
   return { type: 'success', message: `${pluralize(imported, 'transaction importée', 'transactions importées')}.` }
 }
@@ -66,19 +67,24 @@ export function formatFileSize(bytes) {
 }
 
 /**
- * Raison pour laquelle ce fichier ne peut pas être importé dans ce format
- * (« csv » ou « qif »), ou null s'il est acceptable. Même contrôle pour le
- * sélecteur de fichier et le glisser-déposer.
+ * Raison pour laquelle ce fichier ne peut pas être importé, ou null s'il est
+ * acceptable. `format` : format détecté d'après son contenu (voir
+ * services/importFormat.js), null s'il n'a pas pu être lu. Même contrôle pour
+ * le sélecteur de fichier et le glisser-déposer.
  */
 export function importFileProblem(file, format) {
   if (!file) return null
-  if (!file.name.toLowerCase().endsWith(`.${format}`)) {
-    return `Ce fichier n'est pas un .${format}. Changez de format ou de fichier.`
-  }
   if (file.size === 0) return 'Ce fichier est vide.'
   if (file.size > MAX_IMPORT_FILE_BYTES) {
     return `Fichier trop volumineux (${formatFileSize(file.size)}, maximum ${formatFileSize(MAX_IMPORT_FILE_BYTES)}) : vérifiez qu'il s'agit bien d'un relevé bancaire, ou découpez-le en plusieurs imports.`
   }
+  if (format === 'ofx') {
+    return "Les relevés OFX ne sont pas pris en charge : téléchargez plutôt votre relevé en CSV ou en QIF depuis votre banque."
+  }
+  if (format === 'binary') {
+    return "Ce fichier n'est pas un relevé au format texte (fichier Excel, PDF… ?) : téléchargez votre relevé en CSV ou en QIF depuis votre banque."
+  }
+  if (!isImportableFormat(format)) return 'Ce fichier ne peut pas être lu.'
   return null
 }
 

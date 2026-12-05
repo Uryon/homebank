@@ -164,4 +164,37 @@ class ServiceSuggestionPeriodiqueTest {
         assertThatThrownBy(() -> service.ignorePeriodicSuggestion(null)).isInstanceOf(IllegalArgumentException.class);
         verifyNoInteractions(transactionRepository);
     }
+
+    @Test
+    void findPeriodicSuggestions_classeLesSeriesArreteesApresLesSeriesEnCours() {
+        Tiers salleDeSport = payee(1L, "Salle de sport");
+        Tiers netflix = payee(2L, "Netflix");
+        List<Transaction> transactions = List.of(
+                // Abonnement resilie : 4 occurrences, la derniere il y a un an.
+                transaction(salleDeSport, LocalDate.of(2025, 9, 1), "-30.00"),
+                transaction(salleDeSport, LocalDate.of(2025, 10, 1), "-30.00"),
+                transaction(salleDeSport, LocalDate.of(2025, 11, 1), "-30.00"),
+                transaction(salleDeSport, LocalDate.of(2025, 12, 1), "-30.00"),
+                // Toujours preleve : seulement 3 occurrences, mais en cours.
+                transaction(netflix, LocalDate.of(2026, 10, 5), "-15.99"),
+                transaction(netflix, LocalDate.of(2026, 11, 5), "-15.99"),
+                transaction(netflix, LocalDate.of(2026, 12, 5), "-15.99"));
+        when(transactionRepository.findAllByOrderByDateDescIdDesc()).thenReturn(transactions);
+
+        List<SuggestionPeriodiqueDTO> suggestions = service.findPeriodicSuggestions(LocalDate.of(2026, 12, 10));
+
+        assertThat(suggestions).extracting(SuggestionPeriodiqueDTO::getPayee)
+                .containsExactly("Netflix", "Salle de sport");
+        assertThat(suggestions).extracting(SuggestionPeriodiqueDTO::isOngoing).containsExactly(true, false);
+        assertThat(suggestions.getLast().getLastDate()).isEqualTo(LocalDate.of(2025, 12, 1));
+    }
+
+    @Test
+    void isOngoing_tolereUneOccurrenceManqueeMaisPasDeux() {
+        LocalDate last = LocalDate.of(2026, 10, 5);
+
+        assertThat(ServiceSuggestionPeriodique.isOngoing(last, 30, LocalDate.of(2026, 11, 20))).isTrue();
+        assertThat(ServiceSuggestionPeriodique.isOngoing(last, 30, LocalDate.of(2026, 12, 4))).isTrue();
+        assertThat(ServiceSuggestionPeriodique.isOngoing(last, 30, LocalDate.of(2026, 12, 5))).isFalse();
+    }
 }

@@ -45,7 +45,13 @@
         </div>
 
         <dl class="loan-meta">
-          <div><dt>Mensualité</dt><dd>{{ formatAmount(totalMonthly(l)) }}</dd></div>
+          <div>
+            <dt>Mensualité</dt>
+            <dd>
+              {{ formatAmount(totalMonthly(l)) }}
+              <span v-if="hasInsurance(l)" class="loan-meta-detail">dont {{ formatAmount(l.monthlyInsurance) }} d'assurance</span>
+            </dd>
+          </div>
           <div><dt>Taux</dt><dd>{{ formatRate(l.annualRate) }}</dd></div>
           <div><dt>Fin prévue</dt><dd>{{ formatDate(l.payoffDate) }}</dd></div>
           <div><dt>Intérêts totaux</dt><dd>{{ formatAmount(l.totalInterest) }}</dd></div>
@@ -110,6 +116,9 @@
       <p class="chart-note">
         Échéances déjà payées en grisé, prochaine échéance surlignée. Calcul théorique à partir des
         paramètres du prêt (indépendant des transactions saisies).
+        <template v-if="hasInsurance(selectedLoan)">
+          Mensualités hors assurance ({{ formatAmount(selectedLoan.monthlyInsurance) }} par mois en plus).
+        </template>
       </p>
     </div>
 
@@ -163,7 +172,7 @@
         </div>
         <div class="modal-actions">
           <button class="btn secondary" @click="showModal = false">Annuler</button>
-          <button class="btn" :disabled="savingLoan" @click="save">{{ savingLoan ? 'Enregistrement…' : 'Enregistrer' }}</button>
+          <button class="btn" data-dialog-submit :disabled="savingLoan" @click="save">{{ savingLoan ? 'Enregistrement…' : 'Enregistrer' }}</button>
         </div>
       </div>
     </dialog>
@@ -180,7 +189,7 @@ import Chart from '../services/chart'
 import { LoansAPI } from '../services/api'
 import { MAX_DATE, MIN_DATE, formatAmount, formatRate, toLocalIsoDate } from '../services/format'
 import {
-  MAX_TERM_MONTHS, annualRateError, formatScheduleDate as formatDate, loanPayload, markCurrentRow, monthlyPaymentFor,
+  MAX_TERM_MONTHS, annualRateError, hasInsurance, formatScheduleDate as formatDate, loanPayload, markCurrentRow, monthlyPaymentFor,
   ownedAmount, ownedPercent, progressPercent, termMonthsError, totalMonthly
 } from '../services/loanMath'
 import { loanBalanceChartConfig } from '../services/loanChart'
@@ -547,6 +556,8 @@ useRouteActions({ 'new-loan': openCreate })
 .loan-owned { font-size: 13px; margin: 0 0 14px; }
 .loan-meta dt { font-size: 12.5px; color: var(--text-muted); }
 .loan-meta dd { margin: 2px 0 0; font-weight: 600; font-variant-numeric: tabular-nums; }
+/* Part d'assurance de la mensualité de la carte : l'échéancier, lui, est hors assurance. */
+.loan-meta-detail { display: block; font-size: 12px; font-weight: 400; color: var(--text-muted); }
 .card-title { font-size: 15px; font-weight: 600; letter-spacing: -0.01em; color: var(--text-primary); }
 .loan-progress {
   height: 6px;

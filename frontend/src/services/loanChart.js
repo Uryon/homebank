@@ -1,6 +1,6 @@
 import { areaGradient, axisOptions, tooltipOptions } from './chartTheme'
 import { formatAmount } from './format'
-import { formatScheduleDate, yearTickLabel } from './loanMath'
+import { formatScheduleDate, maxYearTicks, yearTickLabel } from './loanMath'
 
 const tickFormatter = new Intl.NumberFormat('fr-FR')
 
@@ -79,8 +79,15 @@ export function loanBalanceChartConfig(schedule, { principal, colors }) {
       },
       scales: {
         // Axe : seulement les années (date complète dans l'infobulle), à la
-        // première échéance de chaque année retenue — au plus ~12 repères.
-        x: axisOptions(colors, { ticks: { maxRotation: 0, autoSkip: false, callback: (_value, index) => yearTickLabel(schedule, index) } }),
+        // première échéance de chaque année retenue — autant de repères que la
+        // largeur de l'axe (`this`, l'échelle Chart.js) en permet, 12 au plus.
+        x: axisOptions(colors, {
+          ticks: {
+            maxRotation: 0,
+            autoSkip: false,
+            callback (_value, index) { return yearTickLabel(schedule, index, maxYearTicks(this.width)) }
+          }
+        }),
         y: axisOptions(colors, { withGrid: true, ticks: { callback: (v) => tickFormatter.format(v) } })
       }
     }

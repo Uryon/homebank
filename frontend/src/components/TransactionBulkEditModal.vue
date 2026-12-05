@@ -80,7 +80,7 @@
 
         <div class="bulk-footer-actions">
           <button class="btn secondary" @click="$emit('close')">Annuler</button>
-          <button class="btn" :disabled="touchedFieldCount === 0 || saving" @click="submit">
+          <button class="btn" data-dialog-submit :disabled="touchedFieldCount === 0 || saving" @click="submit">
             {{ saving ? 'Application…' : `Appliquer à ${countLabel}` }}
           </button>
         </div>

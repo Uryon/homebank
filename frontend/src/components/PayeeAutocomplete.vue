@@ -10,27 +10,42 @@
       :aria-label="ariaLabel"
       :placeholder="placeholder"
       :autofocus="autofocus || null"
+      role="combobox"
+      aria-autocomplete="list"
+      :aria-expanded="dropdownVisible"
+      :aria-controls="dropdownVisible ? listboxId : undefined"
+      :aria-activedescendant="activeOptionId"
       @focus="openDropdown"
       @input="handleInput"
       @keydown.down.prevent="moveHighlight(1)"
       @keydown.up.prevent="moveHighlight(-1)"
-      @keydown.enter.prevent="selectHighlighted"
+      @keydown.enter="onEnter"
       @keydown.esc="onEscape"
       @blur="closeDropdown"
     />
 
-    <div v-if="open && visibleOptions.length" class="payee-autocomplete-dropdown">
+    <div
+      v-if="dropdownVisible"
+      :id="listboxId"
+      ref="dropdownEl"
+      class="payee-autocomplete-dropdown"
+      role="listbox"
+      aria-label="Tiers connus"
+    >
       <div
         v-for="(name, index) in visibleOptions"
+        :id="optionId(index)"
         :key="name"
         class="payee-autocomplete-option"
         :class="{ highlighted: index === highlightedIndex }"
+        role="option"
+        :aria-selected="index === highlightedIndex"
         @mousedown.prevent="selectOption(name)"
         @mouseenter="highlightedIndex = index"
       >
         {{ name }}
       </div>
-      <div v-if="truncated" class="payee-autocomplete-more">
+      <div v-if="truncated" class="payee-autocomplete-more" role="presentation">
         et {{ pluralize(truncated, 'autre', 'autres') }}… affinez la recherche
       </div>
     </div>
@@ -56,10 +71,11 @@
  * volee, resolu cote backend, voir ServiceTiers#resolveOrCreate). Le
  * dropdown n'est qu'une suggestion parmi les tiers deja connus.
  */
-import { ref, computed, watch } from 'vue'
+import { ref, computed, watch, useId } from 'vue'
 import { matchPayeeSuggestions, payeeSuggestionIndex } from '../services/payee'
 import { pluralize } from '../services/format'
 import { isString } from '../services/emitValidators'
+import { useHighlightedOptionVisible } from '../services/highlightedOption'
 
 const props = defineProps({
   modelValue: { type: String, default: '' },
@@ -107,6 +123,19 @@ const suggestions = computed(() => matchPayeeSuggestions(suggestionIndex.value, 
 const visibleOptions = computed(() => suggestions.value.names)
 const truncated = computed(() => suggestions.value.total - suggestions.value.names.length)
 
+/**
+ * Motif « combobox » (WAI-ARIA) : le champ garde le focus et désigne l'option
+ * surlignée par aria-activedescendant, pour qu'un lecteur d'écran l'annonce
+ * pendant la navigation aux flèches.
+ */
+const listboxId = `${useId()}-listbox`
+const dropdownEl = ref(null)
+const dropdownVisible = computed(() => open.value && visibleOptions.value.length > 0)
+const optionId = (index) => `${listboxId}-${index}`
+const activeOptionId = computed(() =>
+  dropdownVisible.value && highlightedIndex.value >= 0 ? optionId(highlightedIndex.value) : undefined)
+useHighlightedOptionVisible(dropdownEl, highlightedIndex)
+
 function openDropdown() {
   open.value = true
   highlightedIndex.value = -1
@@ -125,7 +154,7 @@ function closeDropdown() {
  * fermée : Échap remonte normalement.
  */
 function onEscape(event) {
-  if (!open.value || !visibleOptions.value.length) return
+  if (!dropdownVisible.value) return
   // preventDefault : sans lui, le navigateur fermerait aussi la fenêtre <dialog>
   // qui contient le champ (voir directives/dialog.js).
   event.preventDefault()
@@ -153,6 +182,21 @@ function moveHighlight(delta) {
   const options = visibleOptions.value
   if (!options.length) return
   highlightedIndex.value = (highlightedIndex.value + delta + options.length) % options.length
+}
+
+/**
+ * Entrée, comme Échap : liste visible, elle choisit la suggestion surlignée
+ * (ou ferme la liste) sans remonter au parent ; liste fermée, elle remonte et
+ * enregistre la ligne ou la fenêtre (voir handleRowEnter, dialogSubmitButton).
+ * Une première Entrée choisit donc, une seconde enregistre.
+ */
+function onEnter(event) {
+  if (!dropdownVisible.value) {
+    closeDropdown()
+    return
+  }
+  event.preventDefault()
+  selectHighlighted()
 }
 
 function selectHighlighted() {

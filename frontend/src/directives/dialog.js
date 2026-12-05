@@ -43,6 +43,31 @@ function initialFocusTarget(el) {
   return focusable.find(node => node.matches('input, select, textarea')) || focusable[0] || null
 }
 
+/** Champs où Entrée vaut validation : saisie sur une ligne (ni case à cocher, ni bouton, ni liste). */
+const ENTER_SUBMITS_FROM = 'input:not([type=checkbox], [type=radio], [type=button], [type=submit], [type=reset], [type=file])'
+
+/**
+ * Bouton à déclencher pour une touche Entrée reçue par la fenêtre, ou null.
+ * Sans <form> dans les fenêtres, Entrée n'enregistrait rien : il fallait
+ * aller cliquer sur « Enregistrer » après chaque saisie au clavier.
+ *
+ * Seulement depuis un champ de saisie d'une ligne, sans touche de modification
+ * ni composition en cours (accents par touche morte, IME), et si aucun
+ * composant ne l'a déjà traitée : une autocomplétion consomme Entrée pour
+ * choisir une option (preventDefault). Bouton désactivé (enregistrement en
+ * cours, formulaire incomplet) : rien. Le bouton est cherché dans la fenêtre
+ * du champ elle-même, jamais dans une fenêtre qui la contient.
+ */
+export function dialogSubmitButton(event, dialogEl) {
+  if (event.key !== 'Enter' || event.defaultPrevented || event.isComposing) return null
+  if (event.shiftKey || event.ctrlKey || event.altKey || event.metaKey) return null
+  if (!event.target?.matches?.(ENTER_SUBMITS_FROM)) return null
+  // Champ d'une fenêtre ouverte par-dessus, à l'intérieur de celle-ci : pas notre bouton.
+  if (event.target.closest('dialog') !== dialogEl) return null
+  const button = [...dialogEl.querySelectorAll('[data-dialog-submit]')].find(b => b.closest('dialog') === dialogEl)
+  return button && !button.disabled ? button : null
+}
+
 function labelWithHeading(el) {
   if (el.hasAttribute('aria-labelledby') || el.hasAttribute('aria-label')) return
   const heading = el.querySelector('h2')
@@ -63,8 +88,17 @@ export const vDialog = {
       onKeydown(event) {
         // Échap : la fermeture passe par l'événement cancel ; on évite seulement
         // que la touche atteigne les raccourcis de la page (désélection…).
-        if (event.key === 'Escape') event.stopPropagation()
-        else trapTabKey(event, el)
+        if (event.key === 'Escape') {
+          event.stopPropagation()
+          return
+        }
+        const submitButton = dialogSubmitButton(event, el)
+        if (submitButton) {
+          event.preventDefault()
+          submitButton.click()
+          return
+        }
+        trapTabKey(event, el)
       },
       onCancel(event) {
         event.preventDefault()

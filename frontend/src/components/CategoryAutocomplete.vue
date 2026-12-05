@@ -9,11 +9,16 @@
         :id="id"
         :aria-label="ariaLabel"
         :placeholder="placeholder"
+        role="combobox"
+        aria-autocomplete="list"
+        :aria-expanded="open"
+        :aria-controls="open ? listboxId : undefined"
+        :aria-activedescendant="activeOptionId"
         @focus="openDropdown"
         @input="handleInput"
         @keydown.down.prevent="moveHighlight(1)"
         @keydown.up.prevent="moveHighlight(-1)"
-        @keydown.enter.prevent="selectHighlighted"
+        @keydown.enter="onEnter"
         @keydown.esc="onEscape"
         @blur="handleBlur"
       />
@@ -29,22 +34,33 @@
       </button>
     </div>
 
-    <div v-if="open" class="cat-autocomplete-dropdown">
-      <div v-if="!flatAllVisibleOptions.length" class="cat-autocomplete-empty">
+    <div
+      v-if="open"
+      :id="listboxId"
+      ref="dropdownEl"
+      class="cat-autocomplete-dropdown"
+      role="listbox"
+      aria-label="Catégories"
+    >
+      <div v-if="!flatAllVisibleOptions.length" class="cat-autocomplete-empty" role="presentation">
         Aucune catégorie ne correspond à « {{ query }} ».
       </div>
       <template v-for="group in groupedOptions" :key="group.key">
-        <div v-if="group.options.length" class="cat-autocomplete-group-label">
+        <div v-if="group.options.length" class="cat-autocomplete-group-label" role="presentation">
           {{ group.title }}
         </div>
         <div
           v-for="option in group.options"
+          :id="optionId(group.key, option.id)"
           :key="group.key + '-' + option.id"
           class="cat-autocomplete-option"
           :class="{
             highlighted: isHighlighted(group.key, option.id),
             'parent-only': !option.selectable
           }"
+          role="option"
+          :aria-selected="isHighlighted(group.key, option.id)"
+          :aria-disabled="option.selectable ? undefined : 'true'"
           :title="option.selectable ? undefined : 'Catégorie parente : choisissez une sous-catégorie ci-dessous'"
           @mousedown.prevent="option.selectable && selectOption(option)"
           @mouseenter="option.selectable && (highlightedKey = group.key + '-' + option.id)"
@@ -57,10 +73,11 @@
 </template>
 
 <script setup>
-import { ref, computed, watch, nextTick } from 'vue'
+import { ref, computed, watch, nextTick, useId } from 'vue'
 import { normalizeSearch } from '../services/search'
 import Icon from './Icon.vue'
 import { isOptionalId } from '../services/emitValidators'
+import { useHighlightedOptionVisible } from '../services/highlightedOption'
 
 const props = defineProps({
   modelValue: { type: Number, default: null },
@@ -97,6 +114,18 @@ const query = ref('')
 const open = ref(false)
 // Cle du "group.key + '-' + option.id" actuellement surligne au clavier/survol.
 const highlightedKey = ref(null)
+
+/**
+ * Motif « combobox » (WAI-ARIA, comme PayeeAutocomplete) : l'option surlignée
+ * est désignée par aria-activedescendant pour être annoncée par un lecteur
+ * d'écran ; son id reprend la clé de surlignage.
+ */
+const listboxId = `${useId()}-listbox`
+const dropdownEl = ref(null)
+const optionId = (groupKey, categoryId) => `${listboxId}-${groupKey}-${categoryId}`
+const activeOptionId = computed(() =>
+  open.value && highlightedKey.value ? `${listboxId}-${highlightedKey.value}` : undefined)
+useHighlightedOptionVisible(dropdownEl, highlightedKey)
 
 // Index recalcules seulement quand `categories` change (jamais a la frappe) :
 // ce composant est instancie sur chaque ligne editee du tableau des
@@ -236,6 +265,22 @@ function moveHighlight(delta) {
   highlightedKey.value = next.groupKey + '-' + next.option.id
 }
 
+/**
+ * Entrée, comme Échap : liste ouverte, elle choisit l'option surlignée (ou
+ * retient le texte s'il désigne exactement une catégorie) sans remonter au
+ * parent ; liste fermée, le texte est rapproché d'une catégorie puis la
+ * touche remonte et enregistre la ligne ou la fenêtre. Une première Entrée
+ * choisit donc, une seconde enregistre.
+ */
+function onEnter(event) {
+  if (!open.value) {
+    reconcileTypedText()
+    return
+  }
+  event.preventDefault()
+  selectHighlighted()
+}
+
 function selectHighlighted() {
   const flat = flatVisibleOptions.value
   const entry = flat.find(e => e.groupKey + '-' + e.option.id === highlightedKey.value)
@@ -328,6 +373,8 @@ defineExpose({ focus: () => inputEl.value?.focus() })
   max-width: 380px;
   max-height: 280px;
   overflow-y: auto;
+  /* Option amenée en vue au clavier : jamais cachée sous l'intitulé de groupe collant. */
+  scroll-padding-top: 28px;
   background: var(--ink-900);
   border: 1px solid var(--line);
   border-radius: var(--radius-md);

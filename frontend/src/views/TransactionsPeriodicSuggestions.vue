@@ -15,43 +15,53 @@
       <button class="btn secondary" type="button" @click="load">Réessayer</button>
     </div>
 
-    <div v-else-if="suggestions.length" class="suggestion-list">
-      <div v-for="group in suggestions" :key="groupKey(group)" class="suggestion-card">
-        <div class="suggestion-main">
-          <div class="suggestion-payee">{{ group.payee }}</div>
-          <div class="suggestion-meta">
-            {{ group.count }} occurrences ·
-            <span class="amount" :class="group.averageAmount < 0 ? 'negative' : 'positive'">{{ formatAmount(group.averageAmount) }}</span> en moyenne
-            <span v-if="group.averageIntervalDays">· {{ formatFrequency(group.averageIntervalDays) }}</span>
-          </div>
-          <div class="suggestion-occurrences">
-            <span v-for="t in group.transactions" :key="t.id" class="occurrence-chip">
-              {{ formatDate(t.date) }} · {{ formatAmount(t.amount) }}
-            </span>
-          </div>
+    <div v-else-if="suggestions.length" class="suggestion-sections">
+      <section v-for="section in sections" :key="section.key">
+        <div v-if="sections.length > 1" class="section-heading">
+          <h2>{{ section.title }} ({{ section.groups.length }})</h2>
+          <p class="section-hint">{{ section.hint }}</p>
         </div>
+        <div class="suggestion-list">
+          <div v-for="group in section.groups" :key="groupKey(group)" class="suggestion-card" :class="{ stopped: !group.ongoing }">
+            <div class="suggestion-main">
+              <div class="suggestion-payee">{{ group.payee }}</div>
+              <div class="suggestion-meta">
+                {{ group.count }} occurrences ·
+                <span class="amount" :class="group.averageAmount < 0 ? 'negative' : 'positive'">{{ formatAmount(group.averageAmount) }}</span> en moyenne
+                <span v-if="group.averageIntervalDays">· {{ formatFrequency(group.averageIntervalDays) }}</span>{{ ' ' }}<span v-if="!group.ongoing && group.lastDate">· dernière le {{ formatDate(group.lastDate) }}</span>
+              </div>
+              <div class="suggestion-occurrences">
+                <span v-for="t in group.transactions" :key="t.id" class="occurrence-chip">
+                  {{ formatDate(t.date) }} · {{ formatAmount(t.amount) }}
+                </span>
+              </div>
+            </div>
 
-        <div class="suggestion-actions">
-          <button class="btn secondary" type="button" :disabled="isBusy(group)" @click="markPeriodic(group)">
-            <Icon name="check" size="sm" />
-            {{ marking === groupKey(group) ? 'Marquage…' : 'Marquer périodique' }}
-          </button>
-          <button
-            class="btn secondary"
-            type="button"
-            :disabled="isBusy(group)"
-            title="Ne plus proposer ce groupe de transactions"
-            @click="ignoreGroup(group)"
-          >
-            {{ ignoring === groupKey(group) ? 'Masquage…' : 'Ignorer' }}
-          </button>
+            <div class="suggestion-actions">
+              <button class="btn secondary" type="button" :disabled="isBusy(group)" :aria-label="`Marquer périodique : ${group.payee}, ${formatAmount(group.averageAmount)}`" @click="markPeriodic(group)">
+                <Icon name="check" size="sm" />
+                {{ marking === groupKey(group) ? 'Marquage…' : 'Marquer périodique' }}
+              </button>
+              <button
+                class="btn secondary"
+                type="button"
+                :disabled="isBusy(group)"
+                title="Ne plus proposer ce groupe de transactions"
+                :aria-label="`Ignorer : ${group.payee}, ${formatAmount(group.averageAmount)}`"
+                @click="ignoreGroup(group)"
+              >
+                {{ ignoring === groupKey(group) ? 'Masquage…' : 'Ignorer' }}
+              </button>
+            </div>
+          </div>
         </div>
-      </div>
+      </section>
     </div>
 
     <div v-else class="empty-state">
       Aucune suggestion pour l'instant — HomeBank recherche les tiers dont le montant se répète
-      (à ±10% près) sur au moins 3 transactions non encore marquées périodiques.
+      (à ±10% près) sur au moins 3 transactions à intervalle régulier (mensuel, trimestriel
+      ou annuel), non encore marquées périodiques.
     </div>
 
     <UndoBar :action="lastAction" :undoing="undoing" @undo="runLastAction" />
@@ -66,7 +76,8 @@
  * (voir Transaction#periodicSuggestionIgnored / TransactionsAPI.ignorePeriodicSuggestion) :
  * une suggestion refusee ne revient plus a la prochaine visite.
  */
-import { ref, onMounted } from 'vue'
+import { ref, computed, onMounted } from 'vue'
+import { suggestionSections } from '../services/periodicSuggestions'
 import { TransactionsAPI } from '../services/api'
 import { dataStore } from '../services/dataStore'
 import { onReconnect } from '../services/reconnect'
@@ -82,6 +93,8 @@ import { useLastAction } from '../services/lastAction'
 const { lastAction, undoing, setLastAction, runLastAction } = useLastAction()
 
 const suggestions = ref([])
+/** Séries en cours d'abord, puis séries arrêtées (voir services/periodicSuggestions.js). */
+const sections = computed(() => suggestionSections(suggestions.value))
 const marking = ref(null)
 const ignoring = ref(null)
 // true jusqu'au premier chargement : évite d'afficher « Aucune suggestion » avant la réponse.
@@ -165,6 +178,38 @@ onReconnect(() => dataStore.state.loadFailed, () => { if (loadError.value) load(
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+.suggestion-sections {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.section-heading h2 {
+  margin: 0;
+  font-size: 16px;
+}
+
+.section-hint {
+  margin: 4px 0 12px;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+/* Série arrêtée : carte en retrait (fond enfoncé, sans ombre, bordure en
+   pointillés) ; textes inchangés pour garder leur contraste. Les pointillés
+   portent la distinction en thème sombre, où le fond enfoncé est presque
+   celui d'une carte. */
+.suggestion-card.stopped {
+  background: var(--surface-sunken);
+  border-style: dashed;
+  border-color: var(--line-strong);
+  box-shadow: none;
+}
+/* Pastilles de dates : fond de carte ordinaire, sinon confondues avec la carte en retrait. */
+.suggestion-card.stopped .occurrence-chip {
+  background: var(--ink-900);
 }
 
 .suggestion-card {

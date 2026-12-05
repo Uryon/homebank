@@ -25,23 +25,7 @@
         </div>
 
         <div class="import-step">
-          <div class="step-label" id="import-format-label"><span class="step-num">2</span> Format du fichier</div>
-          <div class="format-options" role="radiogroup" aria-labelledby="import-format-label">
-            <label class="format-option" :class="{ selected: format === 'csv' }">
-              <input type="radio" name="import-format" value="csv" v-model="format" @change="resetSelectedFile" />
-              <strong>CSV</strong>
-              <span>HomeBank ou relevé bancaire</span>
-            </label>
-            <label class="format-option" :class="{ selected: format === 'qif' }">
-              <input type="radio" name="import-format" value="qif" v-model="format" @change="resetSelectedFile" />
-              <strong>QIF</strong>
-              <span>Quicken Interchange Format</span>
-            </label>
-          </div>
-        </div>
-
-        <div class="import-step">
-          <div class="step-label"><span class="step-num">3</span> Fichier</div>
+          <div class="step-label"><span class="step-num">2</span> Fichier</div>
           <label
             class="dropzone"
             :class="{ dragging, filled: !!file }"
@@ -53,13 +37,13 @@
             <Icon name="import" size="lg" />
             <template v-if="file">
               <strong>{{ file.name }}</strong>
-              <span>{{ fileSize }} · cliquez pour changer de fichier</span>
+              <span>{{ fileSize }} · format {{ formatLabel }} détecté · cliquez pour changer de fichier</span>
             </template>
             <template v-else>
-              <strong>Déposez votre fichier ici</strong>
-              <span>ou cliquez pour parcourir (.{{ format }})</span>
+              <strong>Déposez votre relevé ici</strong>
+              <span>ou cliquez pour parcourir — CSV ou QIF, format détecté automatiquement</span>
             </template>
-            <input id="import-file" class="dropzone-input" type="file" :accept="format === 'csv' ? '.csv' : '.qif'" @change="onFileChange" />
+            <input id="import-file" class="dropzone-input" type="file" :accept="IMPORT_FILE_ACCEPT" @change="onFileChange" />
           </label>
         </div>
 
@@ -75,19 +59,18 @@
         <ul>
           <li>Les transactions déjà présentes sont détectées et ignorées : vous pouvez réimporter un relevé sans crainte.</li>
           <li>Les lignes en erreur sont listées avec leur détail après l'import.</li>
-          <template v-if="format === 'csv'">
-            <li>
-              Format HomeBank, celui de l'export CSV de la page Transactions :
-              <code>date;<wbr>paymode;<wbr>info;<wbr>payee;<wbr>memo;<wbr>amount;<wbr>category;<wbr>tags</code>
-            </li>
-            <li>
-              Relevé téléchargé depuis votre banque, colonnes reconnues par leur nom
-              (lignes d'informations du compte ignorées) :
-              <code>Date;<wbr>Libellé;<wbr>Montant</code> ou
-              <code>Date;<wbr>Libellé;<wbr>Débit;<wbr>Crédit</code>
-            </li>
-            <li>Séparateur détecté automatiquement : point-virgule, virgule ou tabulation.</li>
-          </template>
+          <li>Format reconnu d'après le contenu du fichier, quelle que soit son extension : CSV ou QIF (Quicken).</li>
+          <li>
+            CSV au format HomeBank, celui de l'export CSV de la page Transactions :
+            <code>date;<wbr>paymode;<wbr>info;<wbr>payee;<wbr>memo;<wbr>amount;<wbr>category;<wbr>tags</code>
+          </li>
+          <li>
+            CSV téléchargé depuis votre banque, colonnes reconnues par leur nom
+            (lignes d'informations du compte ignorées) :
+            <code>Date;<wbr>Libellé;<wbr>Montant</code> ou
+            <code>Date;<wbr>Libellé;<wbr>Débit;<wbr>Crédit</code>
+          </li>
+          <li>Séparateur détecté automatiquement : point-virgule, virgule ou tabulation.</li>
         </ul>
       </aside>
     </div>
@@ -168,6 +151,7 @@ import { needsCategory } from '../services/categories'
 import { activeAccounts } from '../services/accounts'
 import { alertApiError, refreshAfterSavedAction } from '../services/errors'
 import { VISIBLE_ERRORS_LIMIT, formatFileSize, importFileProblem, importOutcome, lastImportLabel, resultTileLabels } from '../services/importResult'
+import { importFormatLabel, readImportFormat } from '../services/importFormat'
 import Icon from '../components/Icon.vue'
 import BackupCard from '../components/BackupCard.vue'
 import Money from '../components/Money.vue'
@@ -180,8 +164,15 @@ const accountsLoaded = computed(() => dataStore.state.loaded.accounts)
 /** Transactions encore sans catégorie (rafraîchies après l'import) : raccourci « Catégoriser ». */
 const uncategorizedCount = computed(() => dataStore.state.transactions.filter(needsCategory).length)
 const accountId = ref(null)
-const format = ref('csv')
+/** Format du fichier choisi, détecté d'après son contenu (voir services/importFormat.js). */
+const format = ref(null)
+const formatLabel = computed(() => importFormatLabel(format.value))
 const file = ref(null)
+/**
+ * Extensions proposées par le sélecteur de fichier (« Tous les fichiers »
+ * reste possible) : le format est de toute façon détecté d'après le contenu.
+ */
+const IMPORT_FILE_ACCEPT = '.csv,.qif,.txt'
 const loading = ref(false)
 const result = ref(null)
 /** Compte du dernier import : « Voir les transactions à traiter » s'ouvre filtré dessus (le choix du compte peut changer ensuite). */
@@ -241,25 +232,43 @@ function onDrop(e) {
   onFileChange({ target: { files: e.dataTransfer.files } })
 }
 
+/** Numéro du dernier fichier choisi : une détection plus lente d'un fichier précédent est ignorée. */
+let fileChoice = 0
+
 /**
- * Fichier choisi (sélecteur ou glisser-déposer) : refusé tout de suite s'il
- * ne peut pas être importé (extension, fichier vide, taille), plutôt qu'après
- * l'envoi au serveur.
+ * Fichier choisi (sélecteur ou glisser-déposer) : son format est détecté
+ * d'après son contenu, et il est refusé tout de suite s'il ne peut pas être
+ * importé (vide, trop gros, OFX, Excel ou PDF…), plutôt qu'après l'envoi au
+ * serveur.
  */
-function onFileChange(e) {
+async function onFileChange(e) {
   const chosen = e.target.files?.[0] || null
-  const problem = importFileProblem(chosen, format.value)
+  const choice = ++fileChoice
+  let detected = null
+  if (chosen?.size) {
+    try {
+      detected = await readImportFormat(chosen)
+    } catch {
+      // Fichier illisible (supprimé ou déplacé entre-temps) : signalé ci-dessous.
+    }
+  }
+  if (choice !== fileChoice) return
+  const problem = importFileProblem(chosen, detected)
   if (problem) {
     notify(problem, 'error', 6000)
     resetSelectedFile()
     return
   }
+  // Ici, un fichier présent a un format importable (sinon importFileProblem l'a refusé) ;
+  // sélecteur annulé : plus de fichier choisi.
   file.value = chosen
+  format.value = detected
   result.value = null
 }
 
 function resetSelectedFile() {
   file.value = null
+  format.value = null
   result.value = null
   const input = document.getElementById('import-file')
   if (input) input.value = ''
@@ -301,9 +310,9 @@ async function doImport() {
   showAllErrors.value = false
   const targetAccountId = accountId.value
   try {
-    result.value = format.value === 'csv'
-        ? await ImportAPI.csv(file.value, targetAccountId)
-        : await ImportAPI.qif(file.value, targetAccountId)
+    result.value = format.value === 'qif'
+        ? await ImportAPI.qif(file.value, targetAccountId)
+        : await ImportAPI.csv(file.value, targetAccountId)
   } catch (e) {
     alertApiError("Erreur lors de l'import", e)
     loading.value = false
@@ -359,6 +368,9 @@ onMounted(async () => {
   align-items: start;
 }
 @media (max-width: 1000px) { .import-layout { grid-template-columns: 1fr; } }
+/* Même largeur que les deux colonnes d'import au-dessus (620 + 20 + 320 px)
+   et que le résultat d'import : la carte ne déborde plus seule jusqu'au bord. */
+.backup-card { max-width: 960px; }
 
 .import-card { display: flex; flex-direction: column; gap: 24px; padding: 24px; }
 .import-step { display: flex; flex-direction: column; gap: 10px; }
@@ -380,19 +392,6 @@ onMounted(async () => {
   box-shadow: var(--shadow-xs);
 }
 .import-step select:focus { outline: none; border-color: var(--azure); box-shadow: 0 0 0 3px var(--azure-dim); }
-
-.format-options { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-.format-option {
-  position: relative; display: flex; flex-direction: column; gap: 2px;
-  padding: 12px 14px; border: 1px solid var(--line-strong); border-radius: var(--radius-md);
-  background: var(--ink-900); cursor: pointer; transition: border-color 0.12s, box-shadow 0.12s, background 0.12s;
-}
-.format-option:hover { background: var(--ink-800); }
-.format-option input { position: absolute; opacity: 0; pointer-events: none; }
-.format-option strong { font-size: 15px; }
-.format-option span { font-size: 12.5px; color: var(--text-muted); }
-.format-option.selected { border-color: var(--azure); box-shadow: 0 0 0 3px var(--azure-dim); background: var(--ink-900); }
-.format-option:has(input:focus-visible) { outline: 2px solid var(--azure); outline-offset: 2px; }
 
 .dropzone {
   position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center;

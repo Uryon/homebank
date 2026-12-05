@@ -43,7 +43,7 @@
       </div>
       <div class="modal-actions">
         <button class="btn secondary" @click="$emit('close')">Annuler</button>
-        <button class="btn" :disabled="transferring" @click="submit">
+        <button class="btn" data-dialog-submit :disabled="transferring" @click="submit">
           {{ transferring ? 'Transfert en cours…' : 'Confirmer le transfert' }}
         </button>
       </div>

@@ -6,13 +6,23 @@ import { nextTick } from 'vue'
  * édition ; en édition, Entrée enregistre.
  */
 
+/** Éléments qui traitent Entrée eux-mêmes : en édition, la ligne ne l'intercepte pas. */
+const OWN_ENTER_HANDLERS = 'button, a[href]'
+
 /**
  * Entrée sur une ligne : enregistre si la ligne est en édition ; sinon ouvre
  * l'édition, mais seulement si c'est la ligne elle-même qui a le focus (une
  * case à cocher ou un bouton de la ligne garde son propre comportement).
+ *
+ * En édition, Entrée n'enregistre pas :
+ * - si un champ l'a déjà traitée (preventDefault) : choisir une suggestion
+ *   de tiers ou de catégorie enregistrait aussitôt toute la ligne ;
+ * - sur un bouton ou un lien de la ligne, qui s'active normalement : Entrée
+ *   sur « Annuler » enregistrait la modification au lieu de l'abandonner.
  */
 export function handleRowEnter(event, { isEditing, confirm, startEdit }) {
   if (isEditing) {
+    if (event.defaultPrevented || event.target?.closest?.(OWN_ENTER_HANDLERS)) return
     event.preventDefault()
     confirm()
   } else if (event.target === event.currentTarget) {

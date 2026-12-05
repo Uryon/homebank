@@ -5,15 +5,17 @@
       <div class="form-grid">
         <div class="form-field span-2">
           <label for="new-payee-name">Nom du tiers</label>
-          <input id="new-payee-name" v-model="form.name" maxlength="255" placeholder="Ex : Carrefour" v-bind="invalidAttrs('name')" @input="clear('name')" />
+          <input id="new-payee-name" v-model="form.name" maxlength="255" placeholder="Ex : Carrefour" v-bind="invalidAttrs('name')" @input="onNameInput" />
           <FieldError id="new-payee-name-error" :message="errors.name" />
         </div>
         <div class="form-field span-2">
           <label for="new-payee-pattern">Motif de reconnaissance</label>
-          <input id="new-payee-pattern" v-model="form.pattern" placeholder="Ex : Carrefour" v-bind="invalidAttrs('pattern')" @input="clear('pattern')" />
+          <input id="new-payee-pattern" v-model="form.pattern" placeholder="Ex : Carrefour" v-bind="invalidAttrs('pattern')" @input="onPatternInput" />
           <FieldError id="new-payee-pattern-error" :message="errors.pattern" />
           <div class="text-hint">
-            Tapez simplement le texte à repérer (ex : <code>Carrefour</code>) : il sera
+            Repris du nom tant que vous ne le modifiez pas : changez-le si le libellé
+            bancaire est différent (ex : <code>CB CARREF</code>).
+            Le texte à repérer (ex : <code>Carrefour</code>) sera
             reconnu partout où il apparaît dans le libellé de la transaction, quelle que
             soit la casse (CARREFOUR, Carrefour, carrefour…). Pas besoin d'ajouter d'étoiles,
             c'est fait automatiquement. Pour des cas plus précis, vous pouvez tout de même
@@ -36,7 +38,7 @@
       </div>
       <div class="modal-actions">
         <button class="btn secondary" @click="emit('cancel')">Annuler</button>
-        <button class="btn" :disabled="saving" @click="submit">{{ saving ? 'Enregistrement…' : 'Enregistrer' }}</button>
+        <button class="btn" data-dialog-submit :disabled="saving" @click="submit">{{ saving ? 'Enregistrement…' : 'Enregistrer' }}</button>
       </div>
     </div>
   </dialog>
@@ -70,6 +72,28 @@ const emit = defineEmits({
 
 const form = ref({ name: '', pattern: '', amount: null, categoryId: null, ...props.initial })
 const { errors, check, clear, invalidAttrs } = useFieldErrors({ name: 'new-payee-name', pattern: 'new-payee-pattern' })
+
+/**
+ * Le motif suit le nom tant que l'utilisateur ne l'a pas changé lui-même :
+ * dans le cas courant, le texte à reconnaître est le nom (comme pour un tiers
+ * créé à la volée), et il fallait le retaper. Un motif pré-rempli (lien depuis
+ * un libellé bancaire) ou modifié à la main n'est plus touché ; le remettre
+ * égal au nom rétablit le suivi.
+ */
+const patternFollowsName = ref(!form.value.pattern || form.value.pattern === form.value.name)
+
+function onNameInput() {
+  clear('name')
+  if (patternFollowsName.value) {
+    form.value.pattern = form.value.name
+    clear('pattern')
+  }
+}
+
+function onPatternInput() {
+  clear('pattern')
+  patternFollowsName.value = form.value.pattern === form.value.name
+}
 
 function submit() {
   const valid = check({

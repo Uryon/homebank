@@ -74,7 +74,7 @@
     <template v-else>
       <td class="num cell-select" @click.stop>
         <label :for="'tx-select-' + transaction.id" class="sr-only">Sélectionner cette transaction</label>
-        <input :id="'tx-select-' + transaction.id" type="checkbox" :checked="selected" title="Sélectionner cette transaction (Maj+clic : toute la plage depuis la dernière cochée)" :aria-label="`Sélectionner la transaction ${payeeLabel} du ${formatDate(transaction.date)}`" @mousedown="preventShiftTextSelection" @click="onSelectClick" />
+        <input :id="'tx-select-' + transaction.id" type="checkbox" :checked="selected" title="Sélectionner cette transaction (Maj+clic : toute la plage depuis la dernière cochée)" :aria-label="`Sélectionner ${transactionRef}`" @mousedown="preventShiftTextSelection" @click="onSelectClick" />
       </td>
       <td class="num cell-status" @click.stop>
         <button
@@ -132,18 +132,18 @@
           <button
             class="icon-btn"
             :title="duplicateBlockedReason || 'Dupliquer : nouvelle transaction pré-remplie, datée d’aujourd’hui'"
-            aria-label="Dupliquer cette transaction"
+            :aria-label="`Dupliquer ${transactionRef}`"
             :aria-disabled="duplicateBlockedReason ? 'true' : undefined"
             @click="$emit('duplicate', transaction)"
           ><Icon name="copy" /></button>
           <button
             class="icon-btn"
             :title="splitBlockedReason || 'Diviser cette transaction en deux'"
-            aria-label="Diviser cette transaction"
+            :aria-label="`Diviser ${transactionRef}`"
             :aria-disabled="splitBlockedReason ? 'true' : undefined"
             @click="$emit('split', transaction)"
           ><Icon name="split" /></button>
-          <button class="icon-btn danger" title="Supprimer cette transaction" aria-label="Supprimer cette transaction" @click="$emit('remove', transaction)"><Icon name="trash" /></button>
+          <button class="icon-btn danger" title="Supprimer cette transaction" :aria-label="`Supprimer ${transactionRef}`" @click="$emit('remove', transaction)"><Icon name="trash" /></button>
         </span>
       </td>
     </template>
@@ -354,12 +354,20 @@ const isFutureTransaction = computed(() => !!props.transaction.date && props.tra
 /** Tiers pour les libellés d'accessibilité. */
 const payeeLabel = computed(() => props.transaction.payee || 'sans tiers')
 
+/**
+ * Transaction désignée dans le nom accessible des actions de la ligne
+ * (« Supprimer la transaction Carrefour du 22/12/2026 ») : la liste des
+ * boutons d'un lecteur d'écran affichait 50 « Supprimer cette transaction »
+ * impossibles à distinguer.
+ */
+const transactionRef = computed(() => `la transaction ${payeeLabel.value} du ${formatDate(props.transaction.date)}`)
+
 /** Pastille de statut : validée, prévue (rien à rapprocher) ou en attente de validation. */
 const statusDot = computed(() => {
   if (props.transaction.validated) {
-    return { tone: 'validated', title: 'Validée', ariaLabel: 'Validée — annuler la validation' }
+    return { tone: 'validated', title: 'Validée', ariaLabel: `Annuler la validation de ${transactionRef.value}` }
   }
-  const ariaLabel = 'Valider cette transaction'
+  const ariaLabel = `Valider ${transactionRef.value}`
   return isFutureTransaction.value
     ? { tone: 'future', title: "Prévue — n'a pas encore eu lieu, pas de rapprochement à faire", ariaLabel }
     : { tone: 'pending', title: 'En attente de validation — cliquer pour valider', ariaLabel }

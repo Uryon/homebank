@@ -23,11 +23,28 @@ describe('handleRowEnter', () => {
     expect(event.preventDefault).not.toHaveBeenCalled()
   })
 
-  it('enregistre quand la ligne est en édition, quel que soit le champ', () => {
-    const event = fakeEvent(false)
+  it('enregistre quand la ligne est en édition, depuis un champ de saisie', () => {
+    const event = { ...fakeEvent(false), target: { closest: () => null } }
     const confirm = vi.fn()
     handleRowEnter(event, { isEditing: true, confirm, startEdit: vi.fn() })
     expect(confirm).toHaveBeenCalledOnce()
+    expect(event.preventDefault).toHaveBeenCalled()
+  })
+
+  it('n’enregistre pas quand un champ a déjà traité Entrée (suggestion choisie)', () => {
+    const event = { ...fakeEvent(false), defaultPrevented: true }
+    const confirm = vi.fn()
+    handleRowEnter(event, { isEditing: true, confirm, startEdit: vi.fn() })
+    expect(confirm).not.toHaveBeenCalled()
+  })
+
+  it('laisse un bouton de la ligne en édition s’activer (Entrée sur « Annuler » n’enregistre pas)', () => {
+    const button = {}
+    const event = { ...fakeEvent(false), target: { closest: selector => (selector.includes('button') ? button : null) } }
+    const confirm = vi.fn()
+    handleRowEnter(event, { isEditing: true, confirm, startEdit: vi.fn() })
+    expect(confirm).not.toHaveBeenCalled()
+    expect(event.preventDefault).not.toHaveBeenCalled()
   })
 })
 

@@ -1,10 +1,10 @@
 <template>
   <div class="cat-actions hover-actions" @click.stop>
-    <RouterLink class="icon-btn" :to="transactionsLink" title="Voir les transactions de cette catégorie" aria-label="Voir les transactions de cette catégorie"><Icon name="transactions" /></RouterLink>
-    <button v-if="canAddChild" class="icon-btn" title="Ajouter une sous-catégorie" aria-label="Ajouter une sous-catégorie" @click="emit('add-child', category)"><Icon name="plus" /></button>
-    <button class="icon-btn" :class="{ on: category.annualized }" :aria-pressed="!!category.annualized" :title="annualToggleTitle" aria-label="Catégorie annuelle" @click="emit('toggle-annualized', category)"><Icon name="calendar" /></button>
-    <button class="icon-btn" :title="visibilityLabel" :aria-label="visibilityLabel" @click="emit('toggle-hidden', category)"><Icon :name="category.hidden ? 'eye' : 'eyeOff'" /></button>
-    <button class="icon-btn danger" title="Supprimer cette catégorie" aria-label="Supprimer cette catégorie" @click="emit('remove', category)"><Icon name="trash" /></button>
+    <RouterLink class="icon-btn" :to="transactionsLink" title="Voir les transactions de cette catégorie" :aria-label="`Voir les transactions de ${categoryRef}`"><Icon name="transactions" /></RouterLink>
+    <button v-if="canAddChild" class="icon-btn" title="Ajouter une sous-catégorie" :aria-label="`Ajouter une sous-catégorie à ${categoryRef}`" @click="emit('add-child', category)"><Icon name="plus" /></button>
+    <button class="icon-btn" :class="{ on: category.annualized }" :aria-pressed="!!category.annualized" :title="annualToggleTitle" :aria-label="`Catégorie annuelle (lissée sur 12 mois) : ${category.name}`" @click="emit('toggle-annualized', category)"><Icon name="calendar" /></button>
+    <button class="icon-btn" :title="visibilityLabel" :aria-label="visibilityAriaLabel" @click="emit('toggle-hidden', category)"><Icon :name="category.hidden ? 'eye' : 'eyeOff'" /></button>
+    <button class="icon-btn danger" title="Supprimer cette catégorie" :aria-label="`Supprimer ${categoryRef}`" @click="emit('remove', category)"><Icon name="trash" /></button>
   </div>
 </template>
 
@@ -37,7 +37,15 @@ const annualToggleTitle = computed(() => (props.category.annualized
   ? 'Catégorie annuelle : lissée sur 12 mois dans les rapports (cliquer pour désactiver)'
   : 'Lisser sur 12 mois dans les rapports (ex : taxe foncière, assurance annuelle)'))
 
+/**
+ * Catégorie désignée dans le nom accessible de chaque bouton : sans elle,
+ * un lecteur d'écran listait 14 « Supprimer cette catégorie » identiques.
+ * Les infobulles (title), affichées à côté de la ligne, restent courtes.
+ */
+const categoryRef = computed(() => `la catégorie ${props.category.name}`)
+
 const visibilityLabel = computed(() => (props.category.hidden ? 'Réafficher cette catégorie' : 'Masquer cette catégorie'))
+const visibilityAriaLabel = computed(() => `${props.category.hidden ? 'Réafficher' : 'Masquer'} ${categoryRef.value}`)
 </script>
 
 <style scoped>

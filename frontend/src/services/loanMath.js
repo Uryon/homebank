@@ -36,6 +36,11 @@ export function annualRateError(annualRate) {
   return ''
 }
 
+/** Vrai si le prêt a une assurance : la mensualité affichée l'inclut, l'échéancier non. */
+export function hasInsurance(loan) {
+  return (loan?.monthlyInsurance || 0) > 0
+}
+
 /** Mensualité totale payée chaque mois : remboursement et assurance. */
 export function totalMonthly(loan) {
   return (loan.monthlyPayment || 0) + (loan.monthlyInsurance || 0)
@@ -87,16 +92,38 @@ export function formatScheduleDate(iso) {
 
 /**
  * Libellé de l'axe du graphique pour l'échéance d'index donné : l'année si
- * elle ouvre une année retenue, sinon rien. Au plus ~12 repères, quel que
- * soit la durée du prêt.
+ * elle ouvre une année retenue, sinon rien. Au plus ~`maxTicks` repères
+ * (12 par défaut), quelle que soit la durée du prêt : voir maxYearTicks pour
+ * l'adapter à la largeur du graphique.
+ *
+ * Les repères tombent tous sur une première échéance de l'année : un prêt
+ * commencé en octobre ne porte pas son année sur sa première échéance, sans
+ * quoi l'écart entre les deux premiers repères était plus court que les
+ * autres (« 2023 » en octobre, puis « 2025 » en janvier). Exception : un
+ * échéancier qui ne change jamais d'année garde son unique repère.
  */
-export function yearTickLabel(rows, index) {
+export function yearTickLabel(rows, index, maxTicks = 12) {
   const year = Number(rows[index]?.date?.slice(0, 4))
   if (!year) return ''
-  const previousYear = index > 0 ? Number(rows[index - 1].date.slice(0, 4)) : null
-  if (previousYear === year) return ''
   const firstYear = Number(rows[0].date.slice(0, 4))
   const lastYear = Number(rows[rows.length - 1].date.slice(0, 4))
-  const step = Math.max(1, Math.ceil((lastYear - firstYear + 1) / 12))
-  return (year - firstYear) % step === 0 ? String(year) : ''
+  const startsInJanuary = rows[0].date.slice(5, 7) === '01'
+  const firstLabeledYear = startsInJanuary || firstYear === lastYear ? firstYear : firstYear + 1
+
+  const opensYear = index === 0 ? year === firstLabeledYear : Number(rows[index - 1].date.slice(0, 4)) !== year
+  if (!opensYear) return ''
+  const step = Math.max(1, Math.ceil((lastYear - firstLabeledYear + 1) / maxTicks))
+  return (year - firstLabeledYear) % step === 0 ? String(year) : ''
+}
+
+/** Place minimale d'un repère d'année sur l'axe (libellé « 2024 » et marge), en px. */
+const YEAR_TICK_MIN_SPACING = 64
+
+/**
+ * Nombre de repères d'année que l'axe peut porter sans que les libellés se
+ * touchent : sur téléphone, 12 années sur ~310 px étaient collées les unes
+ * aux autres. Entre 2 et 12.
+ */
+export function maxYearTicks(axisWidth) {
+  return Math.min(12, Math.max(2, Math.floor((axisWidth || 0) / YEAR_TICK_MIN_SPACING)))
 }

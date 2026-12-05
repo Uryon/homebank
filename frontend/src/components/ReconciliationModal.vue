@@ -56,7 +56,9 @@
         >
           {{ busy ? 'Validation…' : `Valider ${pendingOperationsLabel}` }}
         </button>
-        <button v-else class="btn" :disabled="busy" @click="compare">
+        <!-- Entrée dans un champ compare (lecture seule) ; la validation, qui
+             modifie les opérations, reste un clic délibéré (pas de data-dialog-submit). -->
+        <button v-else class="btn" data-dialog-submit :disabled="busy" @click="compare">
           {{ busy ? 'Calcul…' : 'Comparer' }}
         </button>
       </div>

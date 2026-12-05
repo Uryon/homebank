@@ -12,6 +12,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -65,6 +66,17 @@ public class ServiceSuggestionPeriodique {
      */
     private static final int PERIODIC_MAX_MISSED_OCCURRENCES = 3;
 
+    /**
+     * Les series en cours passent avant les series arretees (voir
+     * isOngoing) : un abonnement resilie il y a un an restait sinon classe au
+     * meme rang qu'un prelevement toujours actif. Puis le plus d'occurrences
+     * d'abord, puis la serie la plus recente.
+     */
+    private static final Comparator<SuggestionPeriodiqueDTO> SUGGESTION_ORDER =
+            Comparator.comparing(SuggestionPeriodiqueDTO::isOngoing).reversed()
+                    .thenComparing(Comparator.comparingInt(SuggestionPeriodiqueDTO::getCount).reversed())
+                    .thenComparing(SuggestionPeriodiqueDTO::getLastDate, Comparator.reverseOrder());
+
     private final DepotTransaction transactionRepository;
     private final MappeurTransaction transactionMapper;
 
@@ -88,6 +100,11 @@ public class ServiceSuggestionPeriodique {
      */
     @Transactional(readOnly = true)
     public List<SuggestionPeriodiqueDTO> findPeriodicSuggestions() {
+        return findPeriodicSuggestions(LocalDate.now(ZoneId.systemDefault()));
+    }
+
+    /** Variante a date du jour fixee, pour les tests. */
+    List<SuggestionPeriodiqueDTO> findPeriodicSuggestions(LocalDate today) {
         List<Transaction> candidates = transactionRepository.findAllByOrderByDateDescIdDesc().stream()
                 .filter(t -> !t.isPeriodicExpense())
                 .filter(t -> !t.isPeriodicSuggestionIgnored())
@@ -105,21 +122,30 @@ public class ServiceSuggestionPeriodique {
             group.stream()
                     .collect(Collectors.groupingBy(t -> t.getAmount().signum()))
                     .values()
-                    .forEach(sameSign -> addSuggestions(sameSign, suggestions));
+                    .forEach(sameSign -> addSuggestions(sameSign, today, suggestions));
         }
 
-        suggestions.sort((a, b) -> Integer.compare(b.getCount(), a.getCount()));
+        suggestions.sort(SUGGESTION_ORDER);
         return suggestions;
     }
 
     /** Ajoute une suggestion par groupe de montants proches et d'intervalles reguliers. */
-    private void addSuggestions(List<Transaction> sameSign, List<SuggestionPeriodiqueDTO> suggestions) {
+    private void addSuggestions(List<Transaction> sameSign, LocalDate today, List<SuggestionPeriodiqueDTO> suggestions) {
         if (sameSign.size() < PERIODIC_MIN_OCCURRENCES) return;
         for (List<Transaction> amountGroup : groupByToleranteAmount(sameSign)) {
             if (amountGroup.size() >= PERIODIC_MIN_OCCURRENCES && hasRegularInterval(amountGroup)) {
-                suggestions.add(buildPeriodicSuggestion(amountGroup));
+                suggestions.add(buildPeriodicSuggestion(amountGroup, today));
             }
         }
+    }
+
+    /**
+     * Serie toujours en cours : depuis sa derniere occurrence, il ne s'est pas
+     * ecoule plus de deux intervalles moyens. Un seul prelevement en retard ou
+     * saute (mois sans facture) ne suffit donc pas a la declarer arretee.
+     */
+    static boolean isOngoing(LocalDate lastDate, int averageIntervalDays, LocalDate today) {
+        return ChronoUnit.DAYS.between(lastDate, today) <= 2L * averageIntervalDays;
     }
 
     /**
@@ -204,7 +230,7 @@ public class ServiceSuggestionPeriodique {
         return clusters;
     }
 
-    private SuggestionPeriodiqueDTO buildPeriodicSuggestion(List<Transaction> transactions) {
+    private SuggestionPeriodiqueDTO buildPeriodicSuggestion(List<Transaction> transactions, LocalDate today) {
         List<Transaction> sorted = transactions.stream()
                 .sorted(Comparator.comparing(Transaction::getDate))
                 .toList();
@@ -222,11 +248,14 @@ public class ServiceSuggestionPeriodique {
                 .reduce(BigDecimal.ZERO, BigDecimal::add)
                 .divide(BigDecimal.valueOf(sorted.size()), 2, RoundingMode.HALF_UP);
 
+        LocalDate lastDate = sorted.getLast().getDate();
         return SuggestionPeriodiqueDTO.builder()
                 .payee(sorted.getLast().getPayee().getName())
                 .count(sorted.size())
                 .averageAmount(averageAmount)
                 .averageIntervalDays(averageIntervalDays)
+                .lastDate(lastDate)
+                .ongoing(isOngoing(lastDate, averageIntervalDays, today))
                 .transactions(sorted.stream().map(transactionMapper::toDTO).toList())
                 .build();
     }
