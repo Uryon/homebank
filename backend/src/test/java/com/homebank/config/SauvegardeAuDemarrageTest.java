@@ -24,20 +24,26 @@ class SauvegardeAuDemarrageTest {
 
     @Test
     void lanceLaSauvegardeDuJour() {
-        new SauvegardeAuDemarrage(sauvegardeService, IMMEDIAT, false).run(null);
+        new SauvegardeAuDemarrage(sauvegardeService, IMMEDIAT, true, false).run(null);
         verify(sauvegardeService).sauvegardeAutomatique();
     }
 
     @Test
     void neSauvegardePasPendantLEntrainementDuDemarrageRapide() {
-        new SauvegardeAuDemarrage(sauvegardeService, IMMEDIAT, true).run(null);
+        new SauvegardeAuDemarrage(sauvegardeService, IMMEDIAT, true, true).run(null);
+        verify(sauvegardeService, never()).sauvegardeAutomatique();
+    }
+
+    @Test
+    void neSauvegardePasSiLaSauvegardeAutomatiqueEstDesactivee() {
+        new SauvegardeAuDemarrage(sauvegardeService, IMMEDIAT, false, false).run(null);
         verify(sauvegardeService, never()).sauvegardeAutomatique();
     }
 
     @Test
     void unEchecNeBloquePasLeDemarrage() {
         when(sauvegardeService.sauvegardeAutomatique()).thenThrow(new IllegalStateException("disque plein"));
-        SauvegardeAuDemarrage demarrage = new SauvegardeAuDemarrage(sauvegardeService, IMMEDIAT, false);
+        SauvegardeAuDemarrage demarrage = new SauvegardeAuDemarrage(sauvegardeService, IMMEDIAT, true, false);
         assertThatCode(() -> demarrage.run(null)).doesNotThrowAnyException();
     }
 }

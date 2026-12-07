@@ -172,6 +172,47 @@ Pour la prod, servez `frontend/dist` derrière un reverse proxy (nginx, etc.) qu
 `/api/*` vers le backend Spring Boot, ou packagez le build Vue dans
 `backend/src/main/resources/static` pour tout servir depuis le même jar.
 
+## Application de bureau (`desktop/`, raccourci « HomeBank » du menu Démarrer)
+
+Une vraie application Windows (Electron) : sa propre fenêtre, son nom et son icône dans la barre des
+tâches et le menu Démarrer. Elle remplace à terme le lancement par `HomeBank.vbs` (section suivante),
+qui reste disponible en secours.
+
+```bash
+cd desktop
+npm install              # une seule fois
+npm run construire       # à relancer après chaque modification du code (~2 min 30)
+npm run construire -- --demo   # version de démonstration (base de test), voir plus bas
+npm test                 # tests de desktop/
+```
+
+- **Construction** (`desktop/scripts/construire.mjs`) : interface compilée, serveur compilé avec son
+  contexte Spring précalculé (`mvn -Papplication`, dans `backend/target-application`), Java 25 réduit
+  aux modules utiles, cache AOT de Java préparé par un démarrage d'entraînement (lectures seulement),
+  puis le raccourci « HomeBank » du menu Démarrer (celui de `HomeBank.vbs` devient « HomeBank (ancien
+  lanceur) » ; `npm run construire -- --raccourci` pour ne refaire que lui). JDK 25 requis
+  (`HOMEBANK_JDK` sinon le plus récent d'Eclipse Adoptium). Rien n'est compilé au lancement : c'est ce
+  qui la rend rapide.
+- **Lancement** : l'interface s'affiche en ~0,7 s, lue sur le disque à l'adresse `homebank://app/`
+  (`desktop/src/protocole.js`), pendant que le serveur démarre (~1,9 s sur la vraie base, ~3 s avec
+  `HomeBank.vbs`) : ses appels `/api` lui sont relayés et patientent jusqu'à ce qu'il réponde. Le
+  serveur sert aussi l'interface (`homebank.interface.dossier`, voir `config/InterfaceCompilee`) pour
+  l'export PDF : ni Vite ni Node. Polices livrées avec l'interface (`@fontsource-variable`), plus de
+  Google Fonts. Port **8090**, distinct de 8080 : IntelliJ et `HomeBank.vbs` peuvent tourner en même temps.
+- **Fermeture** : la fenêtre disparaît aussitôt ; les deux PDF du tableau de bord sont produits par
+  une fenêtre invisible de l'application (mêmes fichiers et même mise en page que
+  `export/export-dashboard.mjs`, en ~3 s au lieu de ~7 à 9 ; durée de chaque étape dans le journal), puis tout s'arrête. Relancer pendant ce
+  temps rouvre la même fenêtre. Google Drive pour ordinateur est démarré s'il ne tournait pas.
+  Arrêt de Windows avec HomeBank ouvert : l'arrêt patiente le temps de cette même fermeture (écran
+  « HomeBank empêche l'arrêt » quelques secondes), au lieu de perdre l'export.
+- **Fenêtre** : taille, position, écran, état agrandi et zoom (Ctrl +/-) retrouvés au lancement
+  suivant (`reglages.json` dans `%APPDATA%\HomeBank`, voir `desktop/src/reglages.js`) ; agrandie
+  sur l'écran principal au premier lancement ou si son écran a été débranché.
+- **Journaux** : `logs/application.log` (application) et `logs/application-serveur.log` (serveur).
+- **Démonstration** (`--demo`) : profil `test` (base H2 en mémoire), port 18090, PDF et journaux dans
+  `desktop/out/demo-donnees` ; elle ne touche ni la vraie base ni le dossier synchronisé.
+- Les réglages de l'interface (thème…) sont propres à l'application : à redéfinir une fois.
+
 ## Lancement par raccourci (`HomeBank.lnk` → `HomeBank.vbs`)
 
 Le raccourci ouvre HomeBank dans une fenêtre Edge dédiée et gère les serveurs tout seul :

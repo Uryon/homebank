@@ -1,5 +1,6 @@
-# Backend
+# Backend (target-application/ : serveur de l'application de bureau, voir desktop/)
 backend/target/
+backend/target-application/
 *.class
 
 # Frontend
@@ -17,6 +18,10 @@ frontend/coverage/
 /.homebank-edge/*
 /logs/
 *.log
+
+# Application de bureau (voir desktop/scripts/construire.mjs) : dependances et application construite
+/desktop/node_modules/
+/desktop/out/
 
 # IDE / OS
 .idea/

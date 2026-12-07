@@ -134,4 +134,35 @@
         </plugins>
     </build>
 
+    <profiles>
+        <!--
+          Serveur de l'application de bureau (voir desktop/scripts/construire.mjs) :
+          mvn -Papplication package. Le contexte Spring est precalcule a la
+          compilation (Spring AOT), pour la vraie base (aucun profil Spring) ;
+          il n'est utilise qu'avec -Dspring.aot.enabled=true, le jar reste donc
+          lancable normalement. Builds ordinaires, tests et IntelliJ : inchanges.
+        -->
+        <profile>
+            <id>application</id>
+            <build>
+                <!-- Dossier a part : target/ (IntelliJ, HomeBank.vbs) n'est pas touche. -->
+                <directory>${project.basedir}/target-application</directory>
+                <plugins>
+                    <plugin>
+                        <groupId>org.springframework.boot</groupId>
+                        <artifactId>spring-boot-maven-plugin</artifactId>
+                        <executions>
+                            <execution>
+                                <id>process-aot</id>
+                                <goals>
+                                    <goal>process-aot</goal>
+                                </goals>
+                            </execution>
+                        </executions>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+    </profiles>
+
 </project>

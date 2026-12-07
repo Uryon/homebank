@@ -658,6 +658,9 @@ th[aria-sort="descending"] .sort-header { color: var(--text-primary); }
     .screen-only { display: none; }
     .print-only { display: inline; }
     .sidebar { display: none; }
+    /* Lien d'évitement (navigation au clavier) : il apparaissait en bas de la
+       première page des PDF du tableau de bord. */
+    .skip-link { display: none; }
     .app-shell { display: block; min-height: auto; }
     .main-content { max-width: none; padding-left: 0; padding-right: 0; }
     .card { break-inside: avoid; page-break-inside: avoid; padding: 16px; }

@@ -1,0 +1,20 @@
+{
+  "name": "homebank-bureau",
+  "productName": "HomeBank",
+  "version": "1.0.0",
+  "description": "Application de bureau HomeBank (fenêtre Electron, serveur Spring Boot intégré)",
+  "private": true,
+  "type": "module",
+  "main": "src/main.js",
+  "scripts": {
+    "construire": "node scripts/construire.mjs",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "pdf-lib": "^1.17.1"
+  },
+  "devDependencies": {
+    "@electron/packager": "^20.3.1",
+    "electron": "^45.6.1"
+  }
+}

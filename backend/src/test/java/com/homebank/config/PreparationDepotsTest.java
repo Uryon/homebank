@@ -6,6 +6,7 @@ import org.springframework.data.jpa.repository.JpaRepository;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.timeout;
@@ -32,7 +33,7 @@ class PreparationDepotsTest {
         when(beanFactory.getBean("depotCompte", JpaRepository.class)).thenReturn(comptes);
         when(beanFactory.getBean("depotTransaction", JpaRepository.class)).thenReturn(transactions);
 
-        new PreparationDepots(beanFactory).afterSingletonsInstantiated();
+        new PreparationDepots(beanFactory, "lazy").afterSingletonsInstantiated();
 
         verify(comptes, timeout(DELAI_FILS_MS)).count();
         verify(transactions, timeout(DELAI_FILS_MS)).count();
@@ -51,8 +52,17 @@ class PreparationDepotsTest {
                 .thenThrow(new IllegalStateException("requete invalide"));
         when(beanFactory.getBean("depotCompte", JpaRepository.class)).thenReturn(comptes);
 
-        new PreparationDepots(beanFactory).afterSingletonsInstantiated();
+        new PreparationDepots(beanFactory, "lazy").afterSingletonsInstantiated();
 
         verify(comptes, timeout(DELAI_FILS_MS)).count();
+    }
+
+    @Test
+    void neFaitRienSiLesDepotsNeSontPasChargesALaDemande() {
+        ListableBeanFactory beanFactory = mock(ListableBeanFactory.class);
+
+        new PreparationDepots(beanFactory, "default").afterSingletonsInstantiated();
+
+        verifyNoInteractions(beanFactory);
     }
 }

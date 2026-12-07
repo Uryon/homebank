@@ -4,7 +4,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ListableBeanFactory;
 import org.springframework.beans.factory.SmartInitializingSingleton;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.stereotype.Component;
 
@@ -19,21 +19,28 @@ import org.springframework.stereotype.Component;
  * eux-memes (getBeansOfType) les construisait tous, l'un apres l'autre, avant
  * meme de lancer les fils (vu dans un vidage des fils : ~0,6 s d'analyse de
  * requetes sur le fil principal, port du serveur ouvert d'autant plus tard).
+ * <p>
+ * Mode des depots lu au demarrage, et non par une condition sur le bean : le
+ * contexte precalcule de l'application de bureau (Spring AOT) figerait la
+ * condition a sa valeur de compilation.
  */
 @Component
-@ConditionalOnProperty(name = "spring.data.jpa.repositories.bootstrap-mode", havingValue = "lazy")
 public class PreparationDepots implements SmartInitializingSingleton {
 
     private static final Logger log = LoggerFactory.getLogger(PreparationDepots.class);
 
     private final ListableBeanFactory beanFactory;
+    private final boolean depotsALaDemande;
 
-    public PreparationDepots(ListableBeanFactory beanFactory) {
+    public PreparationDepots(ListableBeanFactory beanFactory,
+                             @Value("${spring.data.jpa.repositories.bootstrap-mode:default}") String modeDepots) {
         this.beanFactory = beanFactory;
+        this.depotsALaDemande = "lazy".equalsIgnoreCase(modeDepots);
     }
 
     @Override
     public void afterSingletonsInstantiated() {
+        if (!depotsALaDemande) return;
         for (String name : beanFactory.getBeanNamesForType(JpaRepository.class, false, false)) {
             Thread thread = new Thread(() -> preparer(name), "preparation-" + name);
             thread.setDaemon(true);

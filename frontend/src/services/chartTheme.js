@@ -31,7 +31,7 @@ const CSS_VARIABLES = {
 }
 
 /** Même police que l'interface (--font-ui) : Chart.js dessine sur canvas, sans héritage CSS. */
-export const CHART_FONT_FAMILY = 'Inter, sans-serif'
+export const CHART_FONT_FAMILY = "'Inter Variable', sans-serif"
 
 /** Couleurs du thème courant ; valeurs du thème clair si une variable manque (tests, CSS non chargé). */
 export function readChartColors(root = globalThis.document?.documentElement) {

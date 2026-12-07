@@ -75,6 +75,7 @@
       :month-label="monthLabel"
       :period-label="whereMoneyPeriodLabel"
       :unavailable="reportsLoadFailed"
+      :loading="!whereMoneyLoaded"
       @update:scope="setWhereMoneyScope"
     />
 
@@ -226,6 +227,8 @@ const balanceKnown = computed(() => dataStore.state.loaded.accounts)
 // --- « Où va mon argent ? » : mois affiché ('month') ou ses 12 mois ('year') ---
 const whereMoneyScope = ref('year')
 const whereMoneyData = shallowRef([])
+/** Répartition reçue au moins une fois : « Chargement… » plutôt qu'un faux « Aucune dépense » avant. */
+const whereMoneyLoaded = ref(false)
 const whereMoneyRange = ref({ from: '', to: '' })
 const whereMoneyPeriodLabel = computed(() => (whereMoneyScope.value === 'month' ? monthLabel.value : periodLabel.value))
 let whereMoneyToken = 0
@@ -317,6 +320,7 @@ async function loadMonthlyReports() {
   savingsPoints.value = savings
   whereMoneyRange.value = range
   whereMoneyData.value = whereMoney
+  whereMoneyLoaded.value = true
   monthlyAnalysis.value = monthly
 }
 

@@ -21,7 +21,8 @@ public class ControleurExport {
      * Exporte le tableau de bord en PDF dans le dossier synchronise configure
      * (voir ServiceExport). Declenche automatiquement apres un rapprochement
      * valide (voir frontend services/dashboardExport.js) et a la fermeture de
-     * l'appli (HomeBank.vbs).
+     * l'appli (HomeBank.vbs). L'application de bureau (desktop/) produit
+     * elle-meme ses PDF, sans passer par ici.
      */
     @PostMapping("/dashboard-pdf")
     public Map<String, String> exporterTableauDeBord() {

@@ -5,7 +5,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.boot.SpringApplication;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.web.server.WebServer;
 import org.springframework.boot.web.server.context.WebServerApplicationContext;
 import org.springframework.context.ConfigurableApplicationContext;
@@ -27,10 +27,14 @@ import java.util.List;
  * serveur demarre, lit les memes donnees qu'une ouverture de l'appli, puis
  * s'arrete. Les classes du serveur web, des requetes et de la serialisation
  * entrent ainsi dans l'archive, en plus de celles du contexte Spring.
- * Uniquement des lectures.
+ * Uniquement des lectures. Sert aussi a preparer le cache AOT de
+ * l'application de bureau (voir desktop/scripts/construire.mjs).
+ * <p>
+ * Reglage lu au demarrage, et non par une condition sur le bean : le contexte
+ * precalcule de l'application de bureau (Spring AOT) figerait la condition a
+ * sa valeur de compilation, et l'entrainement n'y existerait jamais.
  */
 @Component
-@ConditionalOnProperty("homebank.entrainement-demarrage")
 // Sans valeur : priorite la plus basse, apres tous les autres ApplicationRunner.
 @Order
 public class EntrainementDemarrage implements ApplicationRunner {
@@ -39,9 +43,12 @@ public class EntrainementDemarrage implements ApplicationRunner {
     private static final int DELAI_MS = 60_000;
 
     private final ConfigurableApplicationContext context;
+    private final boolean actif;
 
-    public EntrainementDemarrage(ConfigurableApplicationContext context) {
+    public EntrainementDemarrage(ConfigurableApplicationContext context,
+                                 @Value("${homebank.entrainement-demarrage:false}") boolean actif) {
         this.context = context;
+        this.actif = actif;
     }
 
     /** Adresses lues par le prechargement de l'appli et par ses pages principales. */
@@ -67,6 +74,7 @@ public class EntrainementDemarrage implements ApplicationRunner {
 
     @Override
     public void run(ApplicationArguments args) {
+        if (!actif) return;
         WebServer serveur = ((WebServerApplicationContext) context).getWebServer();
         if (serveur == null) {
             throw new IllegalStateException("Entrainement du demarrage impossible : aucun serveur web demarre");

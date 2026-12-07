@@ -6,7 +6,6 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Profile;
 import org.springframework.core.task.TaskExecutor;
 import org.springframework.stereotype.Component;
@@ -17,28 +16,34 @@ import org.springframework.stereotype.Component;
  * n'attend pas l'écriture du fichier. Ni en profil test (données de
  * démonstration), ni pendant l'entraînement du démarrage rapide (voir
  * EntrainementDemarrage), ni si sauvegarde.automatique=false.
+ * <p>
+ * Réglages lus au démarrage, et non par une condition sur le bean : dans
+ * l'application de bureau, le contexte Spring est précalculé à la compilation
+ * (Spring AOT), et une condition y serait figée à sa valeur de compilation.
  */
 @Component
 @Profile("!test")
-@ConditionalOnProperty(name = "sauvegarde.automatique", havingValue = "true", matchIfMissing = true)
 public class SauvegardeAuDemarrage implements ApplicationRunner {
 
     private static final Logger log = LoggerFactory.getLogger(SauvegardeAuDemarrage.class);
 
     private final ServiceSauvegarde sauvegardeService;
     private final TaskExecutor executor;
+    private final boolean automatique;
     private final boolean entrainement;
 
     public SauvegardeAuDemarrage(ServiceSauvegarde sauvegardeService, TaskExecutor executor,
+                                 @Value("${sauvegarde.automatique:true}") boolean automatique,
                                  @Value("${homebank.entrainement-demarrage:false}") boolean entrainement) {
         this.sauvegardeService = sauvegardeService;
         this.executor = executor;
+        this.automatique = automatique;
         this.entrainement = entrainement;
     }
 
     @Override
     public void run(ApplicationArguments args) {
-        if (entrainement) return;
+        if (!automatique || entrainement) return;
         executor.execute(() -> {
             try {
                 sauvegardeService.sauvegardeAutomatique();

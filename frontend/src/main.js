@@ -1,6 +1,12 @@
 import { createApp } from 'vue'
 import App from './App.vue'
 import router from './router'
+// Polices livrées avec l'appli (avant : Google Fonts à chaque ouverture) :
+// aucune requête vers Google, affichage identique hors ligne, et plus de
+// changement de police visible le temps de leur téléchargement. Inter avec
+// son axe de taille optique, comme la version Google utilisée jusqu'ici.
+import '@fontsource-variable/inter/opsz.css'
+import '@fontsource-variable/sora/wght.css'
 import './style.css'
 import { vDialog } from './directives/dialog'
 import { vGridNav } from './directives/gridNav'

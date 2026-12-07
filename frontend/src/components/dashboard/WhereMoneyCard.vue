@@ -63,6 +63,7 @@
       </div>
     </div>
     <div v-else-if="unavailable" class="empty-state">Répartition indisponible : les rapports n'ont pas pu être chargés.</div>
+    <div v-else-if="loading" class="empty-state" role="status">Chargement de la répartition…</div>
     <div v-else class="empty-state">Aucune dépense — {{ periodLabel }}.</div>
     </div>
   </div>
@@ -96,7 +97,9 @@ const props = defineProps({
   monthLabel: { type: String, required: true },
   periodLabel: { type: String, required: true },
   /** Rapports en échec : « indisponible » plutôt que « Aucune dépense ». */
-  unavailable: { type: Boolean, default: false }
+  unavailable: { type: Boolean, default: false },
+  /** Répartition pas encore reçue (ouverture de l'appli pendant le démarrage du serveur…). */
+  loading: { type: Boolean, default: false }
 })
 const emit = defineEmits({
   /** Période de la répartition : le mois affiché ou les 12 derniers mois. */

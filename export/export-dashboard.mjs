@@ -17,6 +17,8 @@
 // generation du PDF, voir ServiceDernierImport cote backend) et la date de
 // generation en pied de chaque page (Playwright numeroterait chaque partie
 // independamment si on utilisait son displayHeaderFooter).
+// Annotation partagee avec l'application de bureau (desktop/src/exportPdf.js,
+// meme rendu sans Playwright) : voir annotation-pdf.mjs.
 //
 // Un second fichier, tableau-de-bord-telephone.pdf, est fait pour l'ecran
 // d'un telephone : une seule longue page a la largeur d'un telephone (on la
@@ -30,6 +32,7 @@ import { chromium } from 'playwright'
 // (mesure ; PDF produit identique octet pour octet, verifie).
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib/dist/pdf-lib.esm.min.js'
 import { randomUUID } from 'node:crypto'
+import { annoter, datesExport } from './annotation-pdf.mjs'
 import { mkdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 
@@ -169,41 +172,7 @@ async function capturerTelephone(page) {
   throw new Error(`Page rechargee pendant chacun des ${ESSAIS_MAX} essais d'export telephone : PDF non ecrit.`)
 }
 
-/** En-tete (date du dernier import, premiere page) et pied (date de generation, numero de page) de chaque page. */
-async function annoter(documentPdf, dateDernierImport, dateGeneration) {
-  const police = await documentPdf.embedFont(StandardFonts.Helvetica)
-  const nombreTotalPages = documentPdf.getPageCount()
-  documentPdf.getPages().forEach((p, i) => {
-    const { width, height } = p.getSize()
-    const taille = 8
-
-    if (i === 0) {
-      // Date du dernier import de fichier en haut de la premiere page, pour
-      // la voir sans avoir a faire defiler (le pied de page ci-dessous,
-      // present sur chaque page, garde lui la date de generation du PDF —
-      // utile pour verifier une page isolee/imprimee).
-      const texteEntete = dateDernierImport
-        ? `Dernier import de fichier : ${dateDernierImport}`
-        : 'Dernier import de fichier : aucun'
-      p.drawText(texteEntete, { x: 24, y: height - 16, size: taille, font: police, color: rgb(0.55, 0.55, 0.55) })
-    }
-
-    // Page unique (PDF telephone) : pas de numero de page.
-    const textePied = nombreTotalPages > 1
-      ? `Genere le ${dateGeneration} — page ${i + 1}/${nombreTotalPages}`
-      : `Genere le ${dateGeneration}`
-    p.drawText(textePied, {
-      x: Math.max(24, width - police.widthOfTextAtSize(textePied, taille) - 24),
-      y: 18,
-      size: taille,
-      font: police,
-      color: rgb(0.55, 0.55, 0.55)
-    })
-  })
-  documentPdf.setTitle('Tableau de bord Homebank')
-  documentPdf.setProducer('Homebank export-dashboard.mjs')
-  documentPdf.setCreationDate(new Date())
-}
+const pdfLib = { StandardFonts, rgb }
 
 const browser = await chromium.launch()
 try {
@@ -221,19 +190,14 @@ try {
     pages.forEach((p) => documentFinal.addPage(p))
   }
 
-  const dateGeneration = new Date().toLocaleString('fr-FR', { dateStyle: 'long', timeStyle: 'short' })
-  // LocalDateTime cote backend (pas de fuseau) : interprete en heure locale,
-  // coherent avec dateGeneration ci-dessus (meme machine).
-  const dateDernierImport = dateDernierImportIso
-    ? new Date(dateDernierImportIso).toLocaleString('fr-FR', { dateStyle: 'long', timeStyle: 'short' })
-    : null
-  await annoter(documentFinal, dateDernierImport, dateGeneration)
+  const textes = { ...datesExport(dateDernierImportIso), producteur: 'Homebank export-dashboard.mjs' }
+  await annoter(documentFinal, pdfLib, textes)
 
   await writeFile(cheminSortie, await documentFinal.save())
 
   // Apres le PDF A4 : la largeur de la page change pour le telephone.
   const documentTelephone = await PDFDocument.load(await capturerTelephone(page))
-  await annoter(documentTelephone, dateDernierImport, dateGeneration)
+  await annoter(documentTelephone, pdfLib, textes)
   await writeFile(cheminTelephone, await documentTelephone.save())
   console.log(`${cheminSortie} ; ${cheminTelephone}`)
 } finally {
