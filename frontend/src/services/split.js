@@ -8,7 +8,7 @@
  * précisément quoi corriger avant l'envoi.
  *
  * Retourne le message d'erreur à afficher sous le champ, ou '' si valide.
- * `formatTotal` met en forme le montant total dans le message (devise du compte).
+ * `formatTotal` met en forme le montant total dans le message.
  */
 export function splitFirstAmountError(total, first, formatTotal = String) {
   const totalAmount = Number(total)

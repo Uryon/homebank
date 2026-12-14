@@ -227,7 +227,7 @@ public class ServicePret {
 
     /** Montant affiche dans un message d'erreur : un pret est toujours en euro. */
     private static String euros(BigDecimal amount) {
-        return Montant.enTexte(amount, "EUR");
+        return Montant.enTexte(amount);
     }
 
     /** Mensualite constante (hors assurance) qui rembourse exactement `principal` en `termMonths` mois, arrondie au centime superieur. */

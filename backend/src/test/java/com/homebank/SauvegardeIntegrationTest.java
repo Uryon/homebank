@@ -114,6 +114,24 @@ class SauvegardeIntegrationTest {
     }
 
     @Test
+    void uneSauvegardeAnterieureAvecLaDeviseDesComptesEstRestauree() throws Exception {
+        byte[] avant = telecharger();
+        SauvegardeDTO sauvegarde = json.readValue(avant, SauvegardeDTO.class);
+        // Fichier écrit avant la V3 : chaque compte porte encore sa devise.
+        sauvegarde.tables().put("comptes", sauvegarde.tables().get("comptes").stream()
+                .map(compte -> {
+                    Map<String, Object> ancien = new java.util.LinkedHashMap<>(compte);
+                    ancien.put("currency", "EUR");
+                    return ancien;
+                })
+                .toList());
+
+        sauvegardeService.restaurer(json.writeValueAsBytes(sauvegarde));
+
+        assertThat(tables(telecharger())).isEqualTo(tables(avant));
+    }
+
+    @Test
     void uneRestaurationQuiEchoueEnBaseNeModifieRien() throws Exception {
         byte[] avant = telecharger();
         SauvegardeDTO sauvegarde = json.readValue(avant, SauvegardeDTO.class);

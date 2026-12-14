@@ -1,5 +1,4 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { ref } from 'vue'
 
 vi.mock('./api', () => ({ TransactionsAPI: { split: vi.fn(), undoSplit: vi.fn() } }))
 vi.mock('./feedback', () => ({ notify: vi.fn() }))
@@ -13,8 +12,7 @@ const courses = { id: 7, accountId: 1, date: '2026-11-16', amount: -130.26, paye
 function setup() {
   const load = vi.fn().mockResolvedValue()
   const setLastAction = vi.fn()
-  const accountsById = ref(new Map([[1, { id: 1, currency: 'EUR' }]]))
-  return { load, setLastAction, split: useTransactionSplit({ accountsById, load, setLastAction }) }
+  return { load, setLastAction, split: useTransactionSplit({ load, setLastAction }) }
 }
 
 describe('useTransactionSplit', () => {
@@ -33,13 +31,12 @@ describe('useTransactionSplit', () => {
     ])
   })
 
-  it('ouvre la fenêtre avec la devise du compte de la transaction', () => {
+  it('ouvre la fenêtre sur la transaction à diviser', () => {
     const { split } = setup()
 
     split.openSplit(courses)
 
     expect(split.splitTransaction.value).toEqual(courses)
-    expect(split.splitCurrency.value).toBe('EUR')
   })
 
   it('divise, ferme la fenêtre et propose une annulation qui rend l’état d’origine', async () => {

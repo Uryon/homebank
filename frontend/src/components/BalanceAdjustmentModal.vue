@@ -15,12 +15,12 @@
           <FieldError id="adjust-date-error" :message="errors.date" />
         </div>
         <div class="form-field">
-          <label for="adjust-balance">Solde réel ({{ currencyLabel }})</label>
+          <label for="adjust-balance">Solde réel (€)</label>
           <AmountInput id="adjust-balance" v-model="actualBalance" />
         </div>
       </div>
       <p class="adjust-current">
-        Solde actuel dans HomeBank : <strong><Money :value="currentBalance" :currency="account.currency" /></strong>
+        Solde actuel dans HomeBank : <strong><Money :value="currentBalance" /></strong>
       </p>
 
       <div class="adjust-actions">
@@ -39,11 +39,11 @@
  * ServiceOperationsCompte#adjustAccountBalance côté backend) : utile pour un
  * livret ou un placement dont on ne saisit pas chaque mouvement.
  */
-import { computed, ref } from 'vue'
+import { ref } from 'vue'
 import { AccountsAPI } from '../services/api'
 import { alertApiError } from '../services/errors'
 import { notify } from '../services/feedback'
-import { DEFAULT_CURRENCY, MIN_DATE, formatAmount, toLocalIsoDate } from '../services/format'
+import { MIN_DATE, formatAmount, toLocalIsoDate } from '../services/format'
 import AmountInput from './AmountInput.vue'
 import FieldError from './FieldError.vue'
 import { useFieldErrors } from '../services/fieldErrors'
@@ -66,7 +66,6 @@ const date = ref(todayIso)
 const actualBalance = ref(props.currentBalance)
 const saving = ref(false)
 
-const currencyLabel = computed(() => props.account.currency || DEFAULT_CURRENCY)
 
 const { errors, check, clear, invalidAttrs } = useFieldErrors({ date: 'adjust-date' })
 
@@ -75,7 +74,7 @@ async function save() {
   saving.value = true
   try {
     const adjustment = await AccountsAPI.adjustBalance(props.account.id, date.value, actualBalance.value || 0)
-    notify(`Solde actualisé : ajustement de ${formatAmount(adjustment.amount, props.account.currency)}.`, 'success')
+    notify(`Solde actualisé : ajustement de ${formatAmount(adjustment.amount)}.`, 'success')
     emit('saved', adjustment)
   } catch (e) {
     alertApiError("Impossible d'actualiser le solde", e)

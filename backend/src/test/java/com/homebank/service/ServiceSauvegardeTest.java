@@ -82,6 +82,14 @@ class ServiceSauvegardeTest {
     }
 
     @Test
+    void verifier_accepteLaDeviseDesComptesDUneSauvegardeAnterieure() {
+        Map<String, List<Map<String, Object>>> tables = tablesVides();
+        tables.put("comptes", List.of(Map.of("id", 1, "name", "Courant", "currency", "EUR")));
+        SauvegardeDTO ancienne = sauvegarde("homebank", 1, tables);
+        assertThatCode(() -> ServiceSauvegarde.verifier(ancienne)).doesNotThrowAnyException();
+    }
+
+    @Test
     void verifier_refuseUnAutreFichierJson() {
         SauvegardeDTO autre = sauvegarde("autre", 1, tablesVides());
         assertThatThrownBy(() -> ServiceSauvegarde.verifier(autre)).hasMessageContaining("pas une sauvegarde HomeBank");

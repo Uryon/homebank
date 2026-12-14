@@ -77,7 +77,6 @@ class ServiceCompteTest {
                 .name("Livret A")
                 .type(TypeCompte.SAVINGS)
                 .initialBalance(new BigDecimal("500.00"))
-                .currency("EUR")
                 .notes("Epargne")
                 .archived(false)
                 .build();
@@ -88,14 +87,13 @@ class ServiceCompteTest {
         assertThat(result.getName()).isEqualTo("Livret A");
         assertThat(result.getType()).isEqualTo(TypeCompte.SAVINGS);
         assertThat(result.getInitialBalance()).isEqualByComparingTo("500.00");
-        assertThat(result.getCurrency()).isEqualTo("EUR");
         assertThat(result.getNotes()).isEqualTo("Epargne");
         assertThat(result.isArchived()).isFalse();
     }
 
     @Test
     void create_refuseUnNomVideSansRienEnregistrer() {
-        CompteDTO payload = CompteDTO.builder().name("   ").currency("EUR").build();
+        CompteDTO payload = CompteDTO.builder().name("   ").build();
 
         assertThatThrownBy(() -> service.create(payload))
                 .isInstanceOf(IllegalArgumentException.class)
@@ -106,7 +104,7 @@ class ServiceCompteTest {
     @Test
     void create_refuseUnNomDejaPrisCasseIgnoree() {
         when(accountRepository.existsByNameIgnoreCase("livret a")).thenReturn(true);
-        CompteDTO payload = CompteDTO.builder().name(" livret a ").currency("EUR").build();
+        CompteDTO payload = CompteDTO.builder().name(" livret a ").build();
 
         assertThatThrownBy(() -> service.create(payload))
                 .isInstanceOf(IllegalArgumentException.class)
@@ -121,15 +119,15 @@ class ServiceCompteTest {
         when(accountRepository.findById(1L)).thenReturn(Optional.of(existing));
         when(accountRepository.save(any(Compte.class))).thenAnswer(inv -> inv.getArgument(0));
 
-        service.update(1L, CompteDTO.builder().name("LIVRET A").currency("EUR").archived(true).build());
+        service.update(1L, CompteDTO.builder().name("LIVRET A").archived(true).build());
 
         verify(accountRepository, never()).existsByNameIgnoreCase(any());
         assertThat(existing.isArchived()).isTrue();
     }
 
     @Test
-    void create_appliqueLesValeursParDefautEtNormaliseLaDevise() {
-        CompteDTO payload = CompteDTO.builder().name("  Livret  ").currency(" usd ").build();
+    void create_appliqueLesValeursParDefaut() {
+        CompteDTO payload = CompteDTO.builder().name("  Livret  ").build();
         when(accountRepository.save(any(Compte.class))).thenAnswer(inv -> inv.getArgument(0));
 
         CompteDTO result = service.create(payload);
@@ -137,43 +135,6 @@ class ServiceCompteTest {
         assertThat(result.getName()).isEqualTo("Livret");
         assertThat(result.getType()).isEqualTo(TypeCompte.CHECKING);
         assertThat(result.getInitialBalance()).isEqualByComparingTo("0");
-        assertThat(result.getCurrency()).isEqualTo("USD");
-    }
-
-    @Test
-    void normalizeCurrency_refuseUnCodeInvalideEtDonneEurParDefaut() {
-        assertThat(ServiceCompte.normalizeCurrency(null)).isEqualTo("EUR");
-        assertThat(ServiceCompte.normalizeCurrency("")).isEqualTo("EUR");
-        assertThatThrownBy(() -> ServiceCompte.normalizeCurrency("EURO")).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> ServiceCompte.normalizeCurrency("E1R")).isInstanceOf(IllegalArgumentException.class);
-    }
-
-    @Test
-    void update_refuseDeChangerLaDeviseDUnCompteLieParVirement() {
-        Compte existing = compte(1L, "100.00");
-        existing.setName("Livret A");
-        existing.setCurrency("EUR");
-        when(accountRepository.findById(1L)).thenReturn(Optional.of(existing));
-        when(transactionRepository.existsByAccount_IdAndTransferTransactionIsNotNull(1L)).thenReturn(true);
-        CompteDTO payload = CompteDTO.builder().name("Livret A").currency("USD").build();
-
-        assertThatThrownBy(() -> service.update(1L, payload))
-                .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("virements");
-        verify(accountRepository, never()).save(any());
-    }
-
-    @Test
-    void update_memeDevise_neRegardePasLesVirements() {
-        Compte existing = compte(1L, "100.00");
-        existing.setName("Livret A");
-        existing.setCurrency("EUR");
-        when(accountRepository.findById(1L)).thenReturn(Optional.of(existing));
-        when(accountRepository.save(any(Compte.class))).thenAnswer(inv -> inv.getArgument(0));
-
-        service.update(1L, CompteDTO.builder().name("Livret A").currency("eur").build());
-
-        verify(transactionRepository, never()).existsByAccount_IdAndTransferTransactionIsNotNull(any());
     }
 
     @Test
@@ -187,7 +148,6 @@ class ServiceCompteTest {
                 .name("Nouveau nom")
                 .type(TypeCompte.CHECKING)
                 .initialBalance(new BigDecimal("200.00"))
-                .currency("EUR")
                 .archived(true)
                 .build();
 

@@ -13,8 +13,8 @@ function enregistrement() {
   return {
     dateEnregistrement: '2026-12-14T08:00:00',
     accounts: [
-      { archived: false, currency: 'EUR', id: 1, initialBalance: 1000, name: 'Compte courant', notes: null, type: 'CHECKING' },
-      { archived: false, currency: 'EUR', id: 2, initialBalance: 0, name: 'Livret A', notes: null, type: 'SAVINGS' }
+      { archived: false, id: 1, initialBalance: 1000, name: 'Compte courant', notes: null, type: 'CHECKING' },
+      { archived: false, id: 2, initialBalance: 0, name: 'Livret A', notes: null, type: 'SAVINGS' }
     ],
     categories: [
       { annualized: false, hidden: false, icon: null, id: 1, name: 'Alimentation', parentId: null, type: 'EXPENSE' },

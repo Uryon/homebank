@@ -14,7 +14,7 @@
           <FieldError id="reconcile-date-error" :message="errors.date" />
         </div>
         <div class="form-field">
-          <label for="reconcile-balance">Solde du relevé ({{ currencyLabel }})</label>
+          <label for="reconcile-balance">Solde du relevé (€)</label>
           <!-- @input (à chaque frappe), pas @update:model-value : AmountInput ne
                valide le montant qu'en quittant le champ, trop tard (voir invalidateResult). -->
           <AmountInput id="reconcile-balance" v-model="statementBalance" placeholder="0,00" v-bind="invalidAttrs('balance')" @input="onFieldInput('balance')" />
@@ -24,9 +24,9 @@
 
       <div v-if="result" class="reconcile-result" :class="isBalanced ? 'balanced' : 'unbalanced'" role="status">
         <dl class="reconcile-figures">
-          <div><dt>Solde du relevé</dt><dd><Money :value="result.statementBalance" :currency="account.currency" /></dd></div>
-          <div><dt>Solde HomeBank au {{ formattedDate }}</dt><dd><Money :value="result.bookBalance" :currency="account.currency" /></dd></div>
-          <div class="reconcile-gap"><dt>Écart</dt><dd><Money :value="result.difference" :currency="account.currency" /></dd></div>
+          <div><dt>Solde du relevé</dt><dd><Money :value="result.statementBalance" /></dd></div>
+          <div><dt>Solde HomeBank au {{ formattedDate }}</dt><dd><Money :value="result.bookBalance" /></dd></div>
+          <div class="reconcile-gap"><dt>Écart</dt><dd><Money :value="result.difference" /></dd></div>
         </dl>
 
         <p v-if="isBalanced" class="reconcile-message">
@@ -77,7 +77,7 @@ import { AccountsAPI } from '../services/api'
 import { alertApiError } from '../services/errors'
 import { notify } from '../services/feedback'
 import { exportDashboardAfterReconciliation } from '../services/dashboardExport'
-import { DEFAULT_CURRENCY, MIN_DATE, formatAmount, formatDate, pluralize, toLocalIsoDate } from '../services/format'
+import { MIN_DATE, formatAmount, formatDate, pluralize, toLocalIsoDate } from '../services/format'
 import AmountInput from './AmountInput.vue'
 import FieldError from './FieldError.vue'
 import { useFieldErrors } from '../services/fieldErrors'
@@ -103,7 +103,6 @@ const busy = ref(false)
 // Change à chaque frappe : écarte la réponse d'une comparaison lancée avant (voir compare).
 let inputVersion = 0
 
-const currencyLabel = computed(() => props.account.currency || DEFAULT_CURRENCY)
 const formattedDate = computed(() => formatDate(result.value?.date))
 const isBalanced = computed(() => Number(result.value?.difference) === 0)
 const canValidate = computed(() => isBalanced.value && result.value.pendingCount > 0)
@@ -112,7 +111,7 @@ const pendingOperationsLabel = computed(() => {
   const count = result.value?.pendingCount || 0
   return count === 1 ? "l'opération" : `les ${count} opérations`
 })
-const formattedPendingTotal = computed(() => formatAmount(result.value?.pendingTotal, props.account.currency))
+const formattedPendingTotal = computed(() => formatAmount(result.value?.pendingTotal))
 
 /**
  * Efface le résultat dès la première frappe dans la date ou le solde, et non
@@ -143,7 +142,7 @@ const pendingLink = computed(() => ({ path: '/transactions', query: { account: p
  */
 const gapExplanation = computed(() => {
   const gap = Number(result.value.difference)
-  const amount = formatAmount(Math.abs(gap), props.account.currency)
+  const amount = formatAmount(Math.abs(gap))
   return gap > 0
     ? `Le relevé indique ${amount} de plus que HomeBank : un revenu manque, ou une dépense est en trop ou mal saisie.`
     : `Le relevé indique ${amount} de moins que HomeBank : une dépense manque, ou un revenu est en trop ou mal saisi.`

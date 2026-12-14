@@ -314,7 +314,6 @@ public class TestDataSeeder implements CommandLineRunner {
         a.setName(name);
         a.setType(type);
         a.setInitialBalance(initialBalance);
-        a.setCurrency("EUR");
         return accountRepository.save(a);
     }
 

@@ -4,7 +4,7 @@
       <h2>Diviser la transaction</h2>
       <div class="text-hint modal-hint">
         {{ transaction.payee || 'Sans tiers' }} · {{ formatDate(transaction.date) }} ·
-        Montant total : {{ formatAmount(transaction.amount, currency) }}
+        Montant total : {{ formatAmount(transaction.amount) }}
       </div>
 
       <div class="form-grid">
@@ -36,7 +36,7 @@
         <div class="form-field">
           <span class="form-field-label">Montant — 2e partie</span>
           <div class="split-second-amount amount" :class="secondAmount >= 0 ? 'positive' : 'negative'">
-            {{ formatAmount(secondAmount, currency) }}
+            {{ formatAmount(secondAmount) }}
           </div>
         </div>
         <div class="form-field">
@@ -84,8 +84,6 @@ import { formatAmount, formatDate } from '../services/format'
 
 const props = defineProps({
   transaction: { type: Object, required: true },
-  /** Devise du compte de la transaction, pour afficher ses montants dans la bonne monnaie. */
-  currency: { type: String, default: undefined },
   /** Catégories aplaties (voir flattenCategories), comme pour CategoryAutocomplete. */
   categories: { type: Array, required: true },
   saving: { type: Boolean, default: false },
@@ -122,7 +120,7 @@ const amountType = computed(() => {
 })
 
 function submit() {
-  const amountError = splitFirstAmountError(props.transaction.amount, form.value.firstAmount, value => formatAmount(value, props.currency))
+  const amountError = splitFirstAmountError(props.transaction.amount, form.value.firstAmount, formatAmount)
   if (!check({ firstAmount: amountError })) return
   emit('submit', { ...form.value, firstAmount: Number(form.value.firstAmount) })
 }

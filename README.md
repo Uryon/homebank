@@ -52,8 +52,13 @@ avec un backend **Java / Spring Boot** et un frontend **Vue.js 3**.
 - Page **Doublons** et suggestions de **transactions périodiques**
 - Palette de commandes (`Ctrl+K`), raccourcis clavier (`?`), thèmes clair/sombre
 
-Non inclus (pistes d'évolution) : budgets mensuels, opérations planifiées générées automatiquement,
-multi-devises dans les virements, multi-utilisateurs.
+Tous les montants sont en euros (une seule devise).
+
+Non inclus (pistes d'évolution) : opérations planifiées générées automatiquement, multi-utilisateurs.
+
+**Pas de budgets** : budgets mensuels, enveloppes, objectifs par catégorie et toute fonctionnalité
+de ce genre sont exclus par choix du propriétaire de l'application. Ne pas les proposer ni les
+ajouter.
 
 Deux comptes ne peuvent pas porter le même nom (casse ignorée).
 Une transaction saisie ne peut pas avoir un montant nul (une ligne importée à 0 reste modifiable).

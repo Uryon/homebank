@@ -37,12 +37,7 @@ class MontantTest {
 
     @Test
     void enTexte_formatFrancaisAvecEspaceDesMilliers() {
-        assertThat(Montant.enTexte(new BigDecimal("1134.4"), "EUR")).isEqualTo("1 134,40 €");
-        assertThat(Montant.enTexte(new BigDecimal("-250"), null)).isEqualTo("-250,00 €");
-    }
-
-    @Test
-    void enTexte_afficheLeCodeDUneAutreDevise() {
-        assertThat(Montant.enTexte(new BigDecimal("1234.5"), "usd")).isEqualTo("1 234,50 USD");
+        assertThat(Montant.enTexte(new BigDecimal("1134.4"))).isEqualTo("1 134,40 €");
+        assertThat(Montant.enTexte(new BigDecimal("-250"))).isEqualTo("-250,00 €");
     }
 }

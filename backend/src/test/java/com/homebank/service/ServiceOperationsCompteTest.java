@@ -26,7 +26,7 @@ import static org.mockito.Mockito.*;
 
 /**
  * Verifie ServiceOperationsCompte : virement entre deux comptes (deux
- * transactions liees, meme devise) et ajustement du solde calcule sur la
+ * transactions liees) et ajustement du solde calcule sur la
  * valeur reelle d'un compte.
  */
 @ExtendWith(MockitoExtension.class)
@@ -93,31 +93,9 @@ class ServiceOperationsCompteTest {
     }
 
     @Test
-    void createTransfer_refuseDesComptesDansDesDevisesDifferentes() {
-        Compte euro = compte(1L);
-        euro.setCurrency("EUR");
-        Compte dollar = compte(2L);
-        dollar.setCurrency("USD");
-        when(accountService.findById(1L)).thenReturn(euro);
-        when(accountService.findById(2L)).thenReturn(dollar);
-
-        DemandeVirementDTO payload = new DemandeVirementDTO();
-        payload.setFromAccountId(1L);
-        payload.setToAccountId(2L);
-        payload.setAmount(new BigDecimal("50.00"));
-
-        assertThatThrownBy(() -> operationsCompte.createTransfer(payload))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("devises différentes");
-        verify(transactionRepository, never()).save(any(Transaction.class));
-    }
-
-    @Test
-    void createTransfer_accepteDesCodesDeviseIdentiquesSansTenirCompteDeLaCasse() {
+    void createTransfer_creeLesDeuxCotesDuVirement() {
         Compte source = compte(1L);
-        source.setCurrency("EUR");
         Compte destination = compte(2L);
-        destination.setCurrency("eur");
         when(accountService.findById(1L)).thenReturn(source);
         when(accountService.findById(2L)).thenReturn(destination);
         AtomicLong idSeq = new AtomicLong(1);

@@ -13,7 +13,6 @@ public class MappeurCompte {
                 .name(account.getName())
                 .type(account.getType())
                 .initialBalance(account.getInitialBalance())
-                .currency(account.getCurrency())
                 .notes(account.getNotes())
                 .archived(account.isArchived())
                 .build();

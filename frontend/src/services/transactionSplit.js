@@ -1,4 +1,4 @@
-import { computed, ref } from 'vue'
+import { ref } from 'vue'
 import { TransactionsAPI } from './api'
 import { notify } from './feedback'
 import { apiErrorMessage } from './errors'
@@ -10,19 +10,15 @@ import { splitBlockedReason } from './transactionRules'
  * annulable : « Annuler » supprime la seconde partie et rend à la première
  * son état d'origine.
  *
- * - `accountsById` : Map id → compte (ref), pour la devise des montants ;
  * - `load` : rechargement des données après la division ;
  * - `setLastAction` : enregistrement de l'annulation (voir lastAction.js).
  */
-export function useTransactionSplit({ accountsById, load, setLastAction }) {
+export function useTransactionSplit({ load, setLastAction }) {
   /** Transaction en cours de division, null modale fermée. */
   const splitTransaction = ref(null)
   const splitSaving = ref(false)
   /** Erreur renvoyée par le serveur, affichée dans la modale. */
   const splitError = ref('')
-
-  /** Devise du compte de la transaction divisée, pour afficher ses montants dans la bonne monnaie. */
-  const splitCurrency = computed(() => accountsById.value.get(splitTransaction.value?.accountId)?.currency)
 
   function openSplit(transaction) {
     const blocked = splitBlockedReason(transaction)
@@ -59,5 +55,5 @@ export function useTransactionSplit({ accountsById, load, setLastAction }) {
     }
   }
 
-  return { splitTransaction, splitSaving, splitError, splitCurrency, openSplit, closeSplitModal, saveSplit }
+  return { splitTransaction, splitSaving, splitError, openSplit, closeSplitModal, saveSplit }
 }

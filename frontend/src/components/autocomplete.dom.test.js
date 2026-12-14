@@ -2,15 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import PayeeAutocomplete from './PayeeAutocomplete.vue'
 import CategoryAutocomplete from './CategoryAutocomplete.vue'
-import { monter, rendu, touche } from '../test/dom'
-
-/** Tape un texte dans le champ, comme au clavier (événement input). */
-async function saisir(champ, texte) {
-  champ.focus()
-  champ.value = texte
-  champ.dispatchEvent(new Event('input'))
-  await rendu()
-}
+import { monter, rendu, saisir, touche } from '../test/dom'
 
 const options = () => [...document.querySelectorAll('[role="option"]')].map(o => o.textContent.trim())
 

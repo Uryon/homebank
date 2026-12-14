@@ -69,7 +69,7 @@ export function accountBalanceRows(accounts, balances) {
       account,
       typeClass: account.type.toLowerCase(),
       balanceClass: amountToneClass(balance),
-      formattedBalance: formatAmount(balance, account.currency)
+      formattedBalance: formatAmount(balance)
     }
   })
 }
@@ -97,7 +97,7 @@ export function computeAllocation(accounts, balances) {
  */
 export function computeDebts(accounts, balances) {
   return accounts
-    .map(a => ({ id: a.id, name: a.name, type: a.type, currency: a.currency, balance: Number(balances[a.id] ?? 0) }))
+    .map(a => ({ id: a.id, name: a.name, type: a.type, balance: Number(balances[a.id] ?? 0) }))
     .filter(a => a.balance < 0)
     .sort((a, b) => a.balance - b.balance)
 }
@@ -118,8 +118,8 @@ export function accountDeletionBlocker(account, transactions) {
 
 /** Payload de recréation d'un compte supprimé (bouton « Annuler »), mêmes champs que CompteDTO. */
 export function accountPayloadFrom(account) {
-  const { name, type, initialBalance, currency, notes, archived } = account
-  return { name, type, initialBalance, currency, notes, archived }
+  const { name, type, initialBalance, notes, archived } = account
+  return { name, type, initialBalance, notes, archived }
 }
 
 /**

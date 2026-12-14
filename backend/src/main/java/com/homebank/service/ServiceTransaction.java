@@ -115,7 +115,7 @@ public class ServiceTransaction {
      * l'autre pour qu'ils ne se desynchronisent jamais — meme date, montant
      * oppose, meme memo, meme statut de validation. Le compte de chaque cote
      * reste modifiable (correction d'un compte source/destination mal choisi),
-     * tant que les deux comptes restent distincts et de meme devise. Tiers,
+     * tant que les deux comptes restent distincts. Tiers,
      * categorie et marqueurs restent propres a chaque cote.
      */
     private void syncTransferTwin(Transaction edited, Transaction twin) {
@@ -125,7 +125,6 @@ public class ServiceTransaction {
         if (edited.getAccount().getId().equals(twin.getAccount().getId())) {
             throw new IllegalArgumentException("Le compte source et le compte destination doivent être différents.");
         }
-        ServiceOperationsCompte.ensureSameCurrency(edited.getAccount(), twin.getAccount());
 
         edited.setPaymentMode(ModePaiement.TRANSFER);
         twin.setDate(edited.getDate());

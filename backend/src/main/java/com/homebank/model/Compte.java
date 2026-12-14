@@ -32,9 +32,6 @@ public class Compte {
     @Column(name = "initial_balance", nullable = false, precision = 19, scale = 2)
     private BigDecimal initialBalance = BigDecimal.ZERO;
 
-    @Column(nullable = false, length = 3)
-    private String currency = "EUR";
-
     private String notes;
 
     @Column(nullable = false)

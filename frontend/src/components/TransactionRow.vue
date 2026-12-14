@@ -102,9 +102,9 @@
         <span v-else class="cat-none" title="Virement entre comptes ou ajustement de solde : ni dépense ni revenu, pas de catégorie">—</span>
       </td>
       <td class="text-muted cell-memo">{{ displayMemo(transaction.memo) }}</td>
-      <td class="num amount negative cell-expense"><Money v-if="transaction.amount < 0" :value="transaction.amount" :currency="accountCurrency" /></td>
-      <td class="num amount positive cell-income"><Money v-if="transaction.amount > 0" :value="transaction.amount" :currency="accountCurrency" /></td>
-      <td v-if="showBalance" class="num amount cell-balance" :class="{ negative: balanceAfter < 0 }"><Money v-if="balanceAfter != null" :value="balanceAfter" :currency="accountCurrency" /></td>
+      <td class="num amount negative cell-expense"><Money v-if="transaction.amount < 0" :value="transaction.amount" /></td>
+      <td class="num amount positive cell-income"><Money v-if="transaction.amount > 0" :value="transaction.amount" /></td>
+      <td v-if="showBalance" class="num amount cell-balance" :class="{ negative: balanceAfter < 0 }"><Money v-if="balanceAfter != null" :value="balanceAfter" /></td>
       <td class="num cell-periodic" @click.stop>
         <label :for="'tx-periodic-' + transaction.id" class="sr-only">Dépense périodique récurrente</label>
         <input
@@ -336,9 +336,6 @@ const awaitsCategory = computed(() => needsCategory(props.transaction))
 const splitBlockedReason = computed(() => splitBlocked(props.transaction))
 const duplicateBlockedReason = computed(() => duplicateBlocked(props.transaction))
 
-/** Devise du compte de la transaction : le montant s'affiche dans la monnaie réelle du compte. */
-const accountCurrency = computed(() => props.accountsById.get(props.transaction.accountId)?.currency)
-
 /** Info-bulle du tiers : libellé exact du relevé pour une transaction importée (utile quand le tiers a été renommé). */
 const bankLabelTitle = computed(() => {
   const label = props.transaction.bankLabel
@@ -376,7 +373,7 @@ const statusDot = computed(() => {
 /** Libellé de la ligne pour les lecteurs d'écran quand elle reçoit le focus clavier. */
 const rowLabel = computed(() => {
   const t = props.transaction
-  const parts = [formatDate(t.date), payeeLabel.value, formatAmount(t.amount, accountCurrency.value), categoryPath.value || 'sans catégorie']
+  const parts = [formatDate(t.date), payeeLabel.value, formatAmount(t.amount), categoryPath.value || 'sans catégorie']
   return `${parts.join(', ')} — Entrée pour modifier, Espace pour sélectionner, V pour valider, D pour dupliquer`
 })
 

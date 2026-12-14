@@ -334,20 +334,6 @@ class ServiceTransactionTest {
         verify(transactionRepository, never()).save(any(Transaction.class));
     }
 
-    @Test
-    void update_virement_refuseUnCompteDUneAutreDevise() {
-        Transaction[] virement = virementDe50();
-        Compte dollar = compte(3L);
-        dollar.setCurrency("USD");
-        when(transactionRepository.findById(1L)).thenReturn(Optional.of(virement[0]));
-        when(accountService.findById(3L)).thenReturn(dollar);
-
-        TransactionDTO modification = modificationVirement(3L, "-50.00").build();
-        assertThatThrownBy(() -> service.update(1L, modification))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("devises différentes");
-    }
-
     /**
      * Seul un cote de virement INTERNE (lie a sa jumelle) garde son mode
      * TRANSFER ; « Virement » s'applique a une transaction ordinaire comme
@@ -891,8 +877,6 @@ class ServiceTransactionTest {
     void update_virementAvecSonLibelleCalcule_neCreePasDeTiers() {
         Transaction[] virement = virementDe50();
         Transaction debit = virement[0];
-        debit.getAccount().setCurrency("EUR");
-        virement[1].getAccount().setCurrency("EUR");
         String libelle = MappeurTransaction.payeeLabel(debit);
         when(transactionRepository.findById(debit.getId())).thenReturn(Optional.of(debit));
         when(accountService.findById(debit.getAccount().getId())).thenReturn(debit.getAccount());
@@ -962,8 +946,6 @@ class ServiceTransactionTest {
     void update_virementAvecUnVraiTiers_leRattacheToujours() {
         Transaction[] virement = virementDe50();
         Transaction debit = virement[0];
-        debit.getAccount().setCurrency("EUR");
-        virement[1].getAccount().setCurrency("EUR");
         Tiers proprietaire = payee(4L, "Propriétaire");
         when(transactionRepository.findById(debit.getId())).thenReturn(Optional.of(debit));
         when(accountService.findById(debit.getAccount().getId())).thenReturn(debit.getAccount());

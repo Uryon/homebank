@@ -12,6 +12,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Lecture et remplacement de toutes les données, table par table, pour la
@@ -48,10 +49,17 @@ public class DepotSauvegarde {
      */
     public static final String LIGNES_IMPORTEES = "lignes_importees";
 
+    /**
+     * Colonnes retirées du schéma depuis les premières sauvegardes : acceptées
+     * dans un fichier plus ancien, mais ignorées à la restauration (la devise
+     * des comptes, l'euro étant la seule devise gérée depuis la V3).
+     */
+    public static final Map<String, Set<String>> COLONNES_RETIREES = Map.of("comptes", Set.of("currency"));
+
     /** Ordre d'insertion : une table n'est insérée qu'après celles qu'elle référence. */
     public static final List<Table> TABLES = List.of(
             new Table("comptes", List.of(c("id", TypeColonne.ID), c("archived", TypeColonne.BOOLEEN),
-                    c("currency", TypeColonne.TEXTE), c("initial_balance", TypeColonne.DECIMAL), c("name", TypeColonne.TEXTE),
+                    c("initial_balance", TypeColonne.DECIMAL), c("name", TypeColonne.TEXTE),
                     c("notes", TypeColonne.TEXTE), c("type", TypeColonne.TEXTE)), null, true),
             new Table("categories", List.of(c("id", TypeColonne.ID), c("annualized", TypeColonne.BOOLEEN),
                     c("hidden", TypeColonne.BOOLEEN), c("icon", TypeColonne.TEXTE), c("name", TypeColonne.TEXTE),

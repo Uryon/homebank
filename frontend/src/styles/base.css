@@ -41,6 +41,10 @@ input, select, textarea { font-family: var(--font-ui); }
     border-radius: 4px;
 }
 
+/* Titre de page focalisé par script après une navigation (services/pageFocus.js) :
+   annoncé par les lecteurs d'écran, sans cadre de focus sur un élément non interactif. */
+h1[tabindex="-1"]:focus { outline: none; }
+
 input[type="checkbox"] {
     accent-color: var(--brand);
     width: 16px;

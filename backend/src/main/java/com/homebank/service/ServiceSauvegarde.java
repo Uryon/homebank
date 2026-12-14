@@ -28,6 +28,7 @@ import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -203,13 +204,17 @@ public class ServiceSauvegarde {
         }
     }
 
-    /** Une table de la sauvegarde : présente (sauf lignes_importees, apparue après), lignes avec id et colonnes connues. */
+    /**
+     * Une table de la sauvegarde : présente (sauf lignes_importees, apparue après), lignes avec id et colonnes
+     * connues (ou retirées depuis, voir DepotSauvegarde#COLONNES_RETIREES).
+     */
     private static void verifierTable(Table table, List<Map<String, Object>> lignes) {
         if (lignes == null) {
             if (DepotSauvegarde.LIGNES_IMPORTEES.equals(table.nom())) return;
             throw new IllegalArgumentException("Sauvegarde incomplète : table « " + table.nom() + " » absente.");
         }
-        Set<String> colonnes = table.colonnes().stream().map(Colonne::nom).collect(Collectors.toSet());
+        Set<String> colonnes = table.colonnes().stream().map(Colonne::nom).collect(Collectors.toCollection(HashSet::new));
+        colonnes.addAll(DepotSauvegarde.COLONNES_RETIREES.getOrDefault(table.nom(), Set.of()));
         for (Map<String, Object> ligne : lignes) {
             if (ligne == null || ligne.get("id") == null || !colonnes.containsAll(ligne.keySet())) {
                 throw new IllegalArgumentException("Sauvegarde invalide : ligne inattendue dans « " + table.nom() + " ».");

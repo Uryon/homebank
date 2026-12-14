@@ -101,7 +101,7 @@ describe('accountDeletionBlocker', () => {
 describe('accountPayloadFrom', () => {
   it('ne garde que les champs saisis (ni id ni solde courant)', () => {
     expect(accountPayloadFrom({ id: 3, name: 'A', type: 'SAVINGS', initialBalance: 10, currency: 'EUR', notes: 'n', archived: true, balance: 99 }))
-      .toEqual({ name: 'A', type: 'SAVINGS', initialBalance: 10, currency: 'EUR', notes: 'n', archived: true })
+      .toEqual({ name: 'A', type: 'SAVINGS', initialBalance: 10, notes: 'n', archived: true })
   })
 })
 

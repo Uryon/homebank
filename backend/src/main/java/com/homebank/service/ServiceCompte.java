@@ -17,7 +17,6 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.NoSuchElementException;
 import java.util.stream.Collectors;
@@ -75,7 +74,6 @@ public class ServiceCompte {
     public CompteDTO update(Long id, CompteDTO payload) {
         Compte existing = findById(id);
         String previousName = existing.getName();
-        String previousCurrency = existing.getCurrency();
         if (existing.isArchived() != payload.isArchived()) {
             log.info("Compte {} {}", id, payload.isArchived() ? "archive" : "desarchive");
         } else {
@@ -86,21 +84,7 @@ public class ServiceCompte {
         // trouverait lui-meme (tout renommage etait alors refuse).
         ensureUniqueName(trimmedName(payload), previousName);
         applyPayload(existing, payload);
-        ensureCurrencyCanChange(existing, previousCurrency);
         return accountMapper.toDTO(accountRepository.save(existing));
-    }
-
-    /**
-     * Un virement relie deux comptes de meme devise (voir
-     * ServiceOperationsCompte#ensureSameCurrency) : changer celle d'un seul cote
-     * rendait ses virements existants impossibles a modifier.
-     */
-    private void ensureCurrencyCanChange(Compte account, String previousCurrency) {
-        if (!account.getCurrency().equalsIgnoreCase(previousCurrency)
-                && transactionRepository.existsByAccount_IdAndTransferTransactionIsNotNull(account.getId())) {
-            throw new IllegalStateException("La devise de ce compte ne peut pas changer : il est lié à des virements "
-                    + "vers d'autres comptes, qui doivent rester dans la même devise.");
-        }
     }
 
     /**
@@ -141,19 +125,8 @@ public class ServiceCompte {
         // Champ "Solde initial" laisse vide : equivalent a un solde de 0.
         BigDecimal initialBalance = Montant.auCentime(payload.getInitialBalance(), "Le solde initial");
         account.setInitialBalance(initialBalance != null ? initialBalance : BigDecimal.ZERO);
-        account.setCurrency(normalizeCurrency(payload.getCurrency()));
         account.setNotes(payload.getNotes());
         account.setArchived(payload.isArchived());
-    }
-
-    /** Code devise ISO 4217 en majuscules (EUR par defaut si vide), refuse s'il ne fait pas 3 lettres. */
-    static String normalizeCurrency(String currency) {
-        if (currency == null || currency.isBlank()) return "EUR";
-        String code = currency.trim().toUpperCase(Locale.ROOT);
-        if (!code.matches("[A-Z]{3}")) {
-            throw new IllegalArgumentException("La devise doit être un code à 3 lettres (ex : EUR).");
-        }
-        return code;
     }
 
     /**

@@ -460,7 +460,6 @@ export function createDemoServer(recording, today) {
       name: requiredText(body.name, 'Le nom du compte est obligatoire.'),
       type: body.type || account.type || 'CHECKING',
       initialBalance,
-      currency: body.currency || account.currency || 'EUR',
       notes: body.notes?.trim() || null,
       archived: Boolean(body.archived)
     })

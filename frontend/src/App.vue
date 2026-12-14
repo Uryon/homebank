@@ -75,7 +75,7 @@
         </button>
       </div>
       <RouterView v-slot="{ Component, route: viewRoute }">
-        <Transition name="page" mode="out-in">
+        <Transition name="page" mode="out-in" @after-enter="focusPageHeading">
           <component :is="Component" :key="viewRoute.path" />
         </Transition>
       </RouterView>
@@ -105,6 +105,7 @@ import { needsCategory } from './services/categories'
 import { pluralize } from './services/format'
 import { pageShortcutIndex } from './services/shortcuts'
 import { routeAction } from './services/routeActions'
+import { focusPageHeading } from './services/pageFocus'
 import { accountBalanceRows, activeAccounts, computeNetWorth, sortAccountsForDisplay } from './services/accounts'
 import AccountModal from './components/AccountModal.vue'
 import AppLogo from './components/AppLogo.vue'

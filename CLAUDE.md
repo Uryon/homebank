@@ -26,6 +26,10 @@ Backend Spring Boot exposant une API REST consommée par un frontend Vue 3 (SPA)
   texte libre, choix volontaire). Les nouvelles catégories se créent depuis
   l'écran Catégories. Exception : l'import CSV/QIF crée les catégories
   inconnues (`ServiceCategorie.findOrCreateByName`).
+- Pas de budgets : l'utilisateur ne veut AUCUNE fonctionnalité de budget
+  (budgets mensuels, enveloppes, objectifs par catégorie). Ne jamais en
+  proposer dans un audit ni en ajouter.
+- Une seule devise, l'euro : pas de champ devise ni de multi-devises.
 
 ## Frontend Vue — qualité et perf
 - Composition API partout, pas d'Options API.

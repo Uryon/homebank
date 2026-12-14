@@ -8,7 +8,7 @@
 
     <div class="account-summary-item">
       <span class="account-summary-label">Solde</span>
-      <span class="account-summary-value amount" :class="balanceClass"><Money :value="balance" :currency="account.currency" /></span>
+      <span class="account-summary-value amount" :class="balanceClass"><Money :value="balance" /></span>
     </div>
 
     <div class="account-summary-item">

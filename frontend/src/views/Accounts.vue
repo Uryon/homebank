@@ -40,7 +40,7 @@
         <li v-for="debt in debts" :key="debt.id" class="allocation-debt" title="Solde négatif : déduit du patrimoine net, hors de la barre">
           <span class="allocation-dot" :class="debt.type.toLowerCase()" aria-hidden="true" />
           <span class="allocation-name">{{ debt.name }}</span>
-          <Money :value="debt.balance" :currency="debt.currency" class="allocation-share negative" />
+          <Money :value="debt.balance" class="allocation-share negative" />
         </li>
       </ul>
     </section>
@@ -52,7 +52,6 @@
           <th>Nom</th>
           <th class="col-type">Type</th>
           <th class="num">Solde courant</th>
-          <th class="col-currency">Devise</th>
           <th></th>
         </tr>
       </thead>
@@ -72,7 +71,6 @@
           <td class="num amount" :class="balanceClass">
             {{ formattedBalance }}
           </td>
-          <td class="col-currency">{{ a.currency }}</td>
           <td>
             <div class="hover-actions">
               <button class="icon-btn" title="Rapprocher avec un relevé bancaire" :aria-label="'Rapprocher ' + a.name" @click="reconciling = a"><Icon name="check" /></button>
@@ -102,7 +100,6 @@
           <td>Total</td>
           <td class="col-type"></td>
           <td class="num amount" :class="netWorthClass">{{ formattedNetWorth }}</td>
-          <td class="col-currency"></td>
           <td></td>
         </tr>
       </tfoot>
@@ -207,7 +204,7 @@ function formatShare(share) {
 /** Description textuelle de la barre de répartition, pour les lecteurs d'écran. */
 const allocationDescription = computed(() =>
   'Répartition du patrimoine : ' + allocation.value.map(p => `${p.name} ${formatShare(p.share)}`).join(', ')
-  + debts.value.map(d => `, ${d.name} ${formatAmount(d.balance, d.currency)} déduit`).join('')
+  + debts.value.map(d => `, ${d.name} ${formatAmount(d.balance)} déduit`).join('')
 )
 
 function openCreate() {
@@ -425,9 +422,9 @@ useRouteActions({ 'new-account': openCreate, transfer: openTransfer })
 .archived-tag { margin-left: 8px; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--line-strong); font-size: 11.5px; font-weight: 600; color: var(--text-muted); vertical-align: middle; }
 @media (max-width: 680px) { .accounts-page .page-header { align-items: flex-start; flex-direction: column; } .accounts-table thead th, .accounts-table tbody td, .accounts-table tfoot td { padding: 11px 12px; } }
 /* Téléphone : le type (déjà signalé par la couleur de la pastille de la barre de
-   navigation) et la devise laissent la place au solde, qui sinon sortait de l'écran. */
+   navigation) laisse la place au solde, qui sinon sortait de l'écran. */
 @media (max-width: 520px) {
-  .accounts-table .col-type, .accounts-table .col-currency { display: none; }
+  .accounts-table .col-type { display: none; }
   /* Tient dans l'écran sans défilement horizontal (la règle mobile générale de
      style.css impose 640 px aux tableaux) : actions sur deux lignes, marges réduites. */
   .accounts-table-panel .accounts-table { min-width: 0; }

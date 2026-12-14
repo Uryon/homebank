@@ -123,7 +123,7 @@
           <li v-for="(line, i) in previouslyDeleted" :key="i">
             <span class="result-deleted-date">{{ formatDate(line.date) }}</span>
             <span class="result-deleted-payee">{{ line.payee || 'Sans tiers' }}</span>
-            <Money :value="Number(line.amount)" :currency="importCurrency" />
+            <Money :value="Number(line.amount)" />
           </li>
         </ul>
       </div>
@@ -155,7 +155,7 @@ import { importFormatLabel, readImportFormat } from '../services/importFormat'
 import Icon from '../components/Icon.vue'
 import BackupCard from '../components/BackupCard.vue'
 import Money from '../components/Money.vue'
-import { DEFAULT_CURRENCY, formatDate, pluralize } from '../services/format'
+import { formatDate, pluralize } from '../services/format'
 
 // Import impossible vers un compte archivé (refusé par le backend, voir
 // ServiceCompte#ensureNotArchived) : seuls les comptes actifs sont proposés.
@@ -190,13 +190,6 @@ const visibleErrors = computed(() => {
 const hiddenErrorCount = computed(() => (result.value?.errors?.length || 0) - visibleErrors.value.length)
 
 const previouslyDeleted = computed(() => result.value?.previouslyDeleted || [])
-/**
- * Devise du compte importé, pour afficher les montants des lignes non reprises :
- * celle du compte de l'import, pas du compte choisi ensuite dans la liste.
- */
-const importCurrency = computed(() =>
-  dataStore.state.accounts.find(a => a.id === importedAccountId.value)?.currency || DEFAULT_CURRENCY)
-
 const fileSize = computed(() => formatFileSize(file.value?.size))
 
 /** Date-heure du dernier import réussi (null si aucun), pour savoir quand refaire un import. */

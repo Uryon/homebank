@@ -54,12 +54,12 @@ class EcransIntegrationTest {
     @Test
     void comptes_creationRapprochementAjustementSuppression() throws Exception {
         JsonNode compte = ok(post("/api/accounts"), """
-                {"name": "Compte écran", "type": "SAVINGS", "initialBalance": 100.00, "currency": "EUR"}
+                {"name": "Compte écran", "type": "SAVINGS", "initialBalance": 100.00}
                 """);
         long id = compte.path("id").asLong();
 
         JsonNode renomme = ok(put("/api/accounts/" + id), """
-                {"name": "Compte écran renommé", "type": "SAVINGS", "initialBalance": 100.00, "currency": "EUR"}
+                {"name": "Compte écran renommé", "type": "SAVINGS", "initialBalance": 100.00}
                 """);
         assertThat(renomme.path("name").asText()).isEqualTo("Compte écran renommé");
 

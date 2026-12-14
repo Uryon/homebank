@@ -23,7 +23,6 @@ public class CompteDTO {
     private String name;
     private TypeCompte type;
     private BigDecimal initialBalance;
-    private String currency;
     private String notes;
     private boolean archived;
 }

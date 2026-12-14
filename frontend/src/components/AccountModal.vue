@@ -19,10 +19,6 @@
           </select>
         </div>
         <div class="form-field">
-          <label for="account-modal-currency">Devise</label>
-          <input id="account-modal-currency" v-model="form.currency" placeholder="EUR" maxlength="3" />
-        </div>
-        <div class="form-field">
           <label for="account-modal-balance">Solde initial</label>
           <AmountInput id="account-modal-balance" v-model="form.initialBalance" />
         </div>
@@ -81,7 +77,7 @@ const emit = defineEmits({
 const isEdit = computed(() => !!props.account)
 
 function emptyForm() {
-  return { name: '', type: 'CHECKING', currency: 'EUR', initialBalance: 0, notes: '', archived: false }
+  return { name: '', type: 'CHECKING', initialBalance: 0, notes: '', archived: false }
 }
 
 const form = ref(props.account ? { ...props.account } : emptyForm())

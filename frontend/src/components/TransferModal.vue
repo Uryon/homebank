@@ -82,7 +82,7 @@ const emit = defineEmits({
 /** Comptes avec leur solde, pour choisir sans repasser par le tableau. */
 const options = computed(() => props.accounts.map(a => ({
   id: a.id,
-  label: `${a.name} — ${formatAmount(Number(props.balances[a.id] ?? 0), a.currency)}`
+  label: `${a.name} — ${formatAmount(Number(props.balances[a.id] ?? 0))}`
 })))
 
 // Deux premiers comptes proposés d'office comme source et destination, s'il y en a deux.

@@ -195,7 +195,6 @@
     <TransactionSplitModal
       v-if="splitTransaction"
       :transaction="splitTransaction"
-      :currency="splitCurrency"
       :categories="flatCategories"
       :saving="splitSaving"
       :error="splitError"
@@ -549,8 +548,8 @@ const {
 })
 
 /** Division d'une transaction en deux (saisie : TransactionSplitModal.vue). */
-const { splitTransaction, splitSaving, splitError, splitCurrency, openSplit, closeSplitModal, saveSplit } =
-  useTransactionSplit({ accountsById, load, setLastAction })
+const { splitTransaction, splitSaving, splitError, openSplit, closeSplitModal, saveSplit } =
+  useTransactionSplit({ load, setLastAction })
 
 /**
  * Une transaction est "future" si sa date est strictement postérieure à

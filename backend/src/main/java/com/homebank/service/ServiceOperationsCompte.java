@@ -69,7 +69,7 @@ public class ServiceOperationsCompte {
                 .add(transactionRepository.sumAmountByAccountIdAsOf(accountId, date));
         BigDecimal gap = actual.subtract(computedBalance);
         if (gap.signum() == 0) {
-            throw new IllegalArgumentException("Le solde est déjà de " + Montant.enTexte(computedBalance, account.getCurrency())
+            throw new IllegalArgumentException("Le solde est déjà de " + Montant.enTexte(computedBalance)
                     + " à cette date : aucun ajustement nécessaire.");
         }
 
@@ -109,7 +109,6 @@ public class ServiceOperationsCompte {
         Compte to = accountService.findById(request.getToAccountId());
         ServiceCompte.ensureNotArchived(from);
         ServiceCompte.ensureNotArchived(to);
-        ensureSameCurrency(from, to);
         LocalDate date = request.getDate() != null ? request.getDate() : LocalDate.now(ZoneId.systemDefault());
         Periode.verifierAnnee(date, "La date du virement");
         boolean validated = !Boolean.FALSE.equals(request.getValidated());
@@ -140,16 +139,5 @@ public class ServiceOperationsCompte {
                 from.getId(), to.getId(), finalDebit.getId(), savedCredit.getId());
 
         return List.of(transactionMapper.toDTO(finalDebit), transactionMapper.toDTO(savedCredit));
-    }
-
-    /** Pas de taux de change gere : un virement relie toujours deux comptes de meme devise. */
-    static void ensureSameCurrency(Compte first, Compte second) {
-        String firstCurrency = first.getCurrency();
-        String secondCurrency = second.getCurrency();
-        if (firstCurrency == null || !firstCurrency.equalsIgnoreCase(secondCurrency)) {
-            throw new IllegalArgumentException(
-                    "Les virements entre comptes de devises différentes ne sont pas pris en charge"
-            );
-        }
     }
 }

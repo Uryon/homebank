@@ -33,12 +33,11 @@ public final class Montant {
 
     /**
      * Montant ecrit dans un message destine a l'utilisateur, au format
-     * francais : "1 134,56 €" en euro, code de la devise sinon ("1 134,56 USD").
+     * francais : "1 134,56 €" (seule devise geree : l'euro).
      * Espaces ordinaires plutot qu'insecables : le message reste lisible
      * dans les journaux comme dans l'interface.
      */
-    public static String enTexte(BigDecimal montant, String devise) {
-        String code = devise == null || devise.isBlank() || "EUR".equalsIgnoreCase(devise) ? "€" : devise.toUpperCase(Locale.ROOT);
-        return String.format(Locale.FRANCE, "%,.2f %s", montant, code).replace('\u202f', ' ').replace('\u00a0', ' ');
+    public static String enTexte(BigDecimal montant) {
+        return String.format(Locale.FRANCE, "%,.2f €", montant).replace('\u202f', ' ').replace('\u00a0', ' ');
     }
 }
