@@ -1,4 +1,4 @@
-import { createRouter, createWebHistory } from 'vue-router'
+import { createMemoryHistory, createRouter, createWebHistory } from 'vue-router'
 
 // Pages chargées à la demande : chacune devient un fichier JS séparé, et
 // Chart.js (tableau de bord, prêts) n'est plus téléchargé pour les autres pages.
@@ -17,7 +17,9 @@ const routes = [
 ]
 
 const router = createRouter({
-    history: createWebHistory(),
+    // Démo web : page hébergée dans un cadre dont l'adresse ne peut pas
+    // changer ; navigation gardée en mémoire.
+    history: import.meta.env.MODE === 'demo-web' ? createMemoryHistory() : createWebHistory(),
     routes,
     // Nouvelle page : en haut (sinon elle s'ouvrait défilée comme la précédente,
     // ex. clic sur un montant en bas du tableau de bord). Retour arrière : position

@@ -61,6 +61,9 @@
     </aside>
     <main id="main-content" tabindex="-1" class="main-content" :class="{ 'main-content-wide': isWideRoute }" :aria-busy="routeLoading">
       <div v-if="routeLoading" class="route-progress" aria-hidden="true"><span /></div>
+      <p v-if="isDemoWeb" class="demo-web-banner">
+        Démo en ligne avec des données fictives : essayez librement, vos modifications sont oubliées au rechargement de la page.
+      </p>
       <div v-if="loadFailed" class="connection-banner" role="alert">
         <span class="connection-banner-dot" aria-hidden="true" />
         <div class="connection-banner-text">
@@ -125,6 +128,8 @@ onMounted(() => {
   dataStore.prefetch().catch(() => {})
 })
 
+/** Démo web (voir demo/fauxServeur.js) : bandeau d'explication. */
+const isDemoWeb = import.meta.env.MODE === 'demo-web'
 const router = useRouter()
 const route = useRoute()
 
@@ -300,3 +305,15 @@ async function onAccountSaved() {
   await refreshAfterSavedAction(dataStore.refreshAccounts)
 }
 </script>
+
+<style scoped>
+.demo-web-banner {
+  margin: 0 0 16px;
+  padding: 10px 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  background: var(--surface-sunken);
+  color: var(--text-muted);
+  font-size: 13.5px;
+}
+</style>

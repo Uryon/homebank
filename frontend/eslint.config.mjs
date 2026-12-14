@@ -9,7 +9,7 @@ import globals from 'globals'
  * désactivées : le style existant du projet fait foi.
  */
 export default [
-  { ignores: ['dist/**', 'coverage/**'] },
+  { ignores: ['dist/**', 'dist-demo-web/**', 'coverage/**'] },
   js.configs.recommended,
   ...pluginVue.configs['flat/recommended'],
   {
@@ -42,7 +42,7 @@ export default [
     rules: { 'vue/no-v-html': 'off' }
   },
   {
-    files: ['**/*.test.js', 'vite.config.mjs'],
+    files: ['**/*.test.js', 'vite.config.mjs', 'scripts/**/*.mjs'],
     languageOptions: { globals: { ...globals.node } }
   }
 ]

@@ -34,20 +34,26 @@ function unmountCurrent() {
   mounted = null
 }
 
-const singleWindow = startSingleWindow({
-  onActive() {
-    // Main reprise après l'avoir perdue : rechargement, pour repartir de
-    // données à jour (l'autre fenêtre a pu les modifier entre-temps).
-    if (appWasMounted) {
-      location.reload()
-      return
+function startWithSingleWindow() {
+  const singleWindow = startSingleWindow({
+    onActive() {
+      // Main reprise après l'avoir perdue : rechargement, pour repartir de
+      // données à jour (l'autre fenêtre a pu les modifier entre-temps).
+      if (appWasMounted) {
+        location.reload()
+        return
+      }
+      unmountCurrent()
+      mountApp()
+    },
+    onInactive() {
+      unmountCurrent()
+      mounted = createApp(SingleWindowNotice, { onTakeOver: () => singleWindow.takeOver() })
+      mounted.mount('#app')
     }
-    unmountCurrent()
-    mountApp()
-  },
-  onInactive() {
-    unmountCurrent()
-    mounted = createApp(SingleWindowNotice, { onTakeOver: () => singleWindow.takeOver() })
-    mounted.mount('#app')
-  }
-})
+  })
+}
+
+// Démo web : pas de verrou de fenêtre (page hébergée dans un cadre, données en mémoire).
+if (import.meta.env.MODE === 'demo-web') mountApp()
+else startWithSingleWindow()

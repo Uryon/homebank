@@ -4,6 +4,12 @@ const api = axios.create({
     baseURL: '/api'
 })
 
+// Démo web (npm run build:demo-web) : réponses enregistrées, sans serveur
+// (voir demo/fauxServeur.js) ; module absent des autres builds.
+if (import.meta.env.MODE === 'demo-web') {
+    api.defaults.adapter = config => import('../demo/fauxServeur.js').then(m => m.demoAdapter(config))
+}
+
 export const AccountsAPI = {
     list: () => api.get('/accounts').then(r => r.data),
     balances: () => api.get('/accounts/balances').then(r => r.data),
@@ -119,10 +125,6 @@ export const BackupAPI = {
         return api.post('/sauvegarde/restauration', form, { headers: { 'Content-Type': 'multipart/form-data' } }).then(r => r.data)
     },
     undoRestore: (fichier) => api.post('/sauvegarde/restauration/annulation', { fichier }).then(r => r.data)
-}
-
-export const ExportAPI = {
-    dashboardPdf: () => api.post('/export/dashboard-pdf').then(r => r.data)
 }
 
 export default api

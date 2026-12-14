@@ -5,8 +5,9 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "preview": "vite preview",
+    "build:demo-web": "vite build --mode demo-web",
     "test": "vitest run",
+    "test:coverage": "vitest run --coverage",
     "lint": "eslint ."
   },
   "dependencies": {
@@ -24,6 +25,7 @@
     "eslint": "^9.39.5",
     "eslint-plugin-vue": "^9.33.0",
     "globals": "^15.15.0",
+    "happy-dom": "^21.0.4",
     "vite": "^8.3.8",
     "vitest": "^4.1.12"
   }

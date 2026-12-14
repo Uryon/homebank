@@ -6,16 +6,16 @@ backend/target-application/
 # Frontend
 frontend/node_modules/
 frontend/dist/
+# Démo web : build et données de départ (régénérables, voir frontend/scripts/enregistrer-demo-web.mjs)
+frontend/dist-demo-web/
+frontend/demo-web/
 frontend/coverage/
 
-# Export PDF du tableau de bord (voir ServiceExport / export/export-dashboard.mjs) ;
-# export/sortie/ = dossier de sortie synchronise Google Drive (PDF, et sauvegardes dans sauvegardes/)
-/export/node_modules/
-# Sorties de l'appli (PDF et sauvegardes JSON de toutes les donnees bancaires) : jamais versionnees
-/export/sortie/
+# Dossier de sortie par defaut, sans EXPORT_DOSSIER_SORTIE (PDF et sauvegardes
+# JSON de toutes les donnees bancaires) : jamais versionne
+/export/
 
-# Lanceur HomeBank.vbs : profil Edge de la fenetre, journaux
-/.homebank-edge/*
+# Journaux de l'application de bureau
 /logs/
 *.log
 
