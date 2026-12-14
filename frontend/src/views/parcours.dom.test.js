@@ -137,6 +137,112 @@ describe('catégories et tiers', () => {
   })
 })
 
+/** Solde affiché d'un compte dans la page Comptes, en nombre (« 8 200,00 € » → 8200). */
+function soldeCompte(nom) {
+  const ligne = [...document.querySelectorAll('.accounts-table tbody tr')].find(tr => tr.querySelector('.account-link')?.textContent.trim() === nom)
+  const texteSolde = ligne.querySelector('td.num').textContent.replace(/[\s\u202f€]/g, '').replace(',', '.').replace('−', '-')
+  return Number(texteSolde)
+}
+
+/** Tape un montant puis valide la fenêtre par Entrée dans ce champ (même événement clavier). */
+async function montantPuisEntree(id, texteMontant) {
+  await saisir(champ(id), texteMontant)
+  touche(champ(id), 'Enter')
+  await rendu()
+}
+
+describe('opérations entre comptes, validées par Entrée', () => {
+  it('virement : débite la source, crédite la destination, patrimoine inchangé', async () => {
+    await ouvrir('/accounts', 'Comptes')
+    await attendre(() => expect(lignesComptes().length).toBeGreaterThan(1))
+    const courantAvant = soldeCompte('Compte courant')
+    const livretAvant = soldeCompte('Livret A')
+
+    await cliquer(bouton('Transfert entre comptes'))
+    const fenetreVirement = fenetre('Transfert entre comptes')
+    const comptes = [...champ('transfer-from').options]
+    champ('transfer-from').value = comptes.find(o => o.textContent.includes('Compte courant')).value
+    champ('transfer-from').dispatchEvent(new Event('change'))
+    champ('transfer-to').value = comptes.find(o => o.textContent.includes('Livret A')).value
+    champ('transfer-to').dispatchEvent(new Event('change'))
+    await rendu()
+    await montantPuisEntree('transfer-amount', '150')
+
+    await attendre(() => expect(soldeCompte('Livret A')).toBeCloseTo(livretAvant + 150, 2))
+    expect(soldeCompte('Compte courant')).toBeCloseTo(courantAvant - 150, 2)
+    expect(fenetreVirement.isConnected && fenetreVirement.open).toBeFalsy()
+  })
+
+  it('actualiser le solde : le compte prend exactement la valeur saisie', async () => {
+    await cliquer(document.querySelector('[aria-label="Actualiser le solde de Livret A"]'))
+    await montantPuisEntree('adjust-balance', '9000')
+
+    await attendre(() => expect(soldeCompte('Livret A')).toBeCloseTo(9000, 2))
+  })
+})
+
+describe('prêts', () => {
+  it('crée un prêt validé par Entrée dans la mensualité', async () => {
+    await ouvrir('/loans', 'Prêts')
+    await cliquer(bouton('Nouveau prêt'))
+    await saisir(champ('loan-name'), 'Prêt du parcours')
+    await saisir(champ('loan-principal'), '10000')
+    champ('loan-principal').dispatchEvent(new Event('blur'))
+    await saisir(champ('loan-rate'), '3')
+    await saisir(champ('loan-term'), '24')
+    await montantPuisEntree('loan-monthly-payment', '430')
+
+    await attendre(() => expect(texte('main')).toContain('Prêt du parcours'))
+    expect(fenetre('Nouveau prêt')).toBeUndefined()
+  })
+})
+
+describe('annulation', () => {
+  it('supprimer une transaction puis Annuler la remet', async () => {
+    await ouvrir('/transactions', 'Transactions')
+    await attendre(() => expect(tiersDesTransactions()).toContain('Boulangerie du Parcours'))
+
+    await cliquer(document.querySelector('[aria-label^="Supprimer la transaction Boulangerie du Parcours"]'))
+    if (fenetre('Confirmer')) await confirmer()
+    await attendre(() => expect(tiersDesTransactions()).not.toContain('Boulangerie du Parcours'))
+
+    await cliquer(bouton('Annuler', document.querySelector('.undo-bar')))
+    await attendre(() => expect(tiersDesTransactions().filter(t => t === 'Boulangerie du Parcours')).toHaveLength(1))
+  })
+})
+
+describe('modifier une transaction', () => {
+  const ligneDe = tiers => [...document.querySelectorAll('tr[data-transaction-id]')].find(tr => tr.querySelector('.col-payee')?.textContent.trim() === tiers)
+
+  it('divise une dépense en deux parties qui gardent le total', async () => {
+    await ouvrir('/transactions', 'Transactions')
+    await attendre(() => expect(ligneDe('Boulangerie du Parcours')).toBeTruthy())
+
+    await cliquer(document.querySelector('[aria-label^="Diviser la transaction Boulangerie du Parcours"]'))
+    await montantPuisEntree('split-first-amount', '-5')
+
+    await attendre(() => {
+      const montants = [...document.querySelectorAll('tr[data-transaction-id]')]
+        .filter(tr => tr.querySelector('.col-payee')?.textContent.trim() === 'Boulangerie du Parcours')
+        .map(tr => tr.querySelector('.cell-expense').textContent.replace(/\s/g, ''))
+      expect(montants.sort()).toEqual(['-5,00€', '-7,50€'])
+    })
+  })
+
+  it('modifie le montant dans la ligne, validé par Entrée', async () => {
+    const ligne = ligneDe('Leclerc') ?? ligneDe('Carrefour')
+    const tiers = ligne.querySelector('.col-payee').textContent.trim()
+    const id = ligne.dataset.transactionId
+    ligne.focus()
+    touche(ligne, 'Enter')
+    await attendre(() => expect(champ('tx-edit-amount')).toBeTruthy())
+    await montantPuisEntree('tx-edit-amount', '-33,33')
+
+    await attendre(() => expect(document.querySelector(`tr[data-transaction-id="${id}"] .cell-expense`)?.textContent.replace(/\s/g, '')).toBe('-33,33€'))
+    expect(document.querySelector(`tr[data-transaction-id="${id}"] .col-payee`).textContent.trim()).toBe(tiers)
+  })
+})
+
 it('aucune erreur ni avertissement pendant les parcours', () => {
   expect(appli.erreurs).toEqual([])
 })
