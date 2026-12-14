@@ -131,6 +131,32 @@
                     </execution>
                 </executions>
             </plugin>
+            <plugin>
+                <!--
+                  Mockito s'attache a la JVM pendant les tests : charge
+                  dynamiquement, il declenche un avertissement, et les
+                  prochaines versions de Java l'interdiront par defaut. Il est
+                  donc declare comme agent au lancement des tests (chemin du
+                  jar fourni par la propriete que pose dependency:properties),
+                  apres l'agent JaCoCo (@{argLine}).
+                -->
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-dependency-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <goals>
+                            <goal>properties</goal>
+                        </goals>
+                    </execution>
+                </executions>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <configuration>
+                    <argLine>@{argLine} -javaagent:${org.mockito:mockito-core:jar}</argLine>
+                </configuration>
+            </plugin>
         </plugins>
     </build>
 
@@ -145,7 +171,7 @@
         <profile>
             <id>application</id>
             <build>
-                <!-- Dossier a part : target/ (IntelliJ, HomeBank.vbs) n'est pas touche. -->
+                <!-- Dossier a part : target/ (IntelliJ, mvn) n'est pas touche. -->
                 <directory>${project.basedir}/target-application</directory>
                 <plugins>
                     <plugin>
