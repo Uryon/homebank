@@ -33,90 +33,27 @@
       @show-pending="pendingOnly = true"
     />
 
-    <div ref="toolbarEl" class="toolbar transactions-toolbar">
-      <div class="form-field">
-        <label for="tx-filter-account">Compte</label>
-        <select id="tx-filter-account" v-model="filterAccount">
-          <option :value="null">Tous les comptes</option>
-          <option v-for="a in accounts" :key="a.id" :value="a.id">{{ accountOptionLabel(a) }}</option>
-        </select>
-      </div>
-
-      <div class="form-field">
-        <span class="form-field-label">Période</span>
-        <MonthYearFilter
-          :month="filterMonth"
-          :year="filterYear"
-          :available-years="availableYears"
-          @update:month="filterMonth = $event"
-          @update:year="filterYear = $event"
-        />
-      </div>
-
-      <div class="toolbar-divider" aria-hidden="true"></div>
-
-      <div class="toolbar-actions">
-        <button
-          class="chip"
-          :class="{ active: pendingOnly }"
-          :aria-pressed="pendingOnly"
-          @click="pendingOnly = !pendingOnly"
-          :title="pendingOnly ? 'Revenir à toutes les transactions' : 'N\'afficher que les transactions à traiter'"
-        >
-          À traiter <span class="chip-count">{{ pendingCount }}</span>
-        </button>
-
-        <button
-          class="chip"
-          :class="{ active: uncategorizedOnly }"
-          :aria-pressed="uncategorizedOnly"
-          @click="uncategorizedOnly = !uncategorizedOnly"
-          :title="uncategorizedOnly ? 'Revenir à toutes les transactions' : 'N\'afficher que les transactions sans catégorie'"
-        >
-          Sans catégorie <span class="chip-count">{{ uncategorizedCount }}</span>
-        </button>
-
-        <!-- Actions en masse affichées seulement s'il y a des transactions à traiter. -->
-        <template v-if="pendingCount > 0">
-          <button
-            class="btn"
-            :disabled="validating"
-            @click="validateAll"
-          >
-            {{ validating ? 'Validation…' : `Tout valider (${pendingCount})` }}
-          </button>
-
-          <button
-            class="btn danger"
-            :disabled="deletingPending"
-            @click="deletePending"
-          >
-            {{ deletingPending ? 'Suppression…' : `Supprimer les non validées` }}
-          </button>
-        </template>
-      </div>
-
-      <div v-if="drillDown" class="drill-down-filter" role="status">
-        <span class="form-field-label">Depuis le tableau de bord</span>
-        <span class="chip active drill-down-chip">
-          {{ drillDown.label }}
-          <button type="button" class="drill-down-clear" title="Retirer ce filtre" aria-label="Retirer le filtre du tableau de bord" @click="clearDrillDown">
-            <Icon name="x" size="sm" />
-          </button>
-        </span>
-        <span v-if="drillDownHasSmoothed" class="drill-down-note">
-          Le tableau de bord lisse les catégories annuelles sur 12 mois : le total ici peut donc différer.
-        </span>
-      </div>
-
-      <div class="form-field search-field">
-        <label for="tx-search" title="Tiers, catégorie, mémo ou montant. Séparez plusieurs critères par point-virgule pour tous les exiger à la fois (ET), ex : Bouygues;29,99. Entre guillemets (&quot;CAF&quot;), le critère doit correspondre exactement au lieu de simplement le contenir. Ou &gt; / &lt; / = un montant seul.">Rechercher</label>
-        <input id="tx-search" v-model="searchQuery" placeholder="Tiers, catégorie, mémo, montant… ex : > 100" />
-        <div v-if="amountQuery" class="text-hint">
-          {{ pluralize(filteredTransactions.length, 'transaction trouvée', 'transactions trouvées') }}
-        </div>
-      </div>
-    </div>
+    <TransactionsToolbar
+      ref="toolbarComponent"
+      v-model:filter-account="filterAccount"
+      v-model:filter-month="filterMonth"
+      v-model:filter-year="filterYear"
+      v-model:pending-only="pendingOnly"
+      v-model:uncategorized-only="uncategorizedOnly"
+      v-model:search-query="searchQuery"
+      :accounts="accounts"
+      :available-years="availableYears"
+      :pending-count="pendingCount"
+      :uncategorized-count="uncategorizedCount"
+      :validating="validating"
+      :deleting-pending="deletingPending"
+      :drill-down="drillDown"
+      :drill-down-has-smoothed="drillDownHasSmoothed"
+      :found-count="amountQuery ? filteredTransactions.length : null"
+      @validate-all="validateAll"
+      @delete-pending="deletePending"
+      @clear-drill-down="clearDrillDown"
+    />
 
     <TransactionSelectionBar
       :count="selectedIds.size"
@@ -156,29 +93,13 @@
               />
             </th>
             <th title="Statut de validation (rapprochement bancaire)"><span class="sr-only">Statut</span></th>
-            <th :aria-sort="ariaSort('date')">
-              <button type="button" class="sort-header" title="Trier par date" @click="toggleSort('date')">
-                Date <Icon :name="sortIcon('date')" size="sm" />
-              </button>
-            </th>
+            <SortHeader :sort="sort" sort-key="date" label="Date" title="Trier par date" @sort="toggleSort" />
             <th>Compte</th>
-            <th :aria-sort="ariaSort('payee')">
-              <button type="button" class="sort-header" title="Trier par tiers (A→Z)" @click="toggleSort('payee')">
-                Tiers <Icon :name="sortIcon('payee')" size="sm" />
-              </button>
-            </th>
+            <SortHeader :sort="sort" sort-key="payee" label="Tiers" title="Trier par tiers (A→Z)" @sort="toggleSort" />
             <th>Catégorie</th>
             <th>Mémo</th>
-            <th class="num" :aria-sort="ariaSort('expense')">
-              <button type="button" class="sort-header" title="Trier par dépense (la plus grosse en premier)" @click="toggleSort('expense')">
-                Dépense <Icon :name="sortIcon('expense')" size="sm" />
-              </button>
-            </th>
-            <th class="num" :aria-sort="ariaSort('income')">
-              <button type="button" class="sort-header" title="Trier par revenu (le plus gros en premier)" @click="toggleSort('income')">
-                Revenu <Icon :name="sortIcon('income')" size="sm" />
-              </button>
-            </th>
+            <SortHeader class="num" :sort="sort" sort-key="expense" label="Dépense" title="Trier par dépense (la plus grosse en premier)" @sort="toggleSort" />
+            <SortHeader class="num" :sort="sort" sort-key="income" label="Revenu" title="Trier par revenu (le plus gros en premier)" @sort="toggleSort" />
             <th v-if="showBalance" class="num" title="Solde du compte après chaque opération, dans l'ordre chronologique (solde initial compris)">Solde</th>
             <th class="num th-icon" title="Dépense périodique récurrente">
               <Icon name="refresh" size="sm" /><span class="sr-only">Récurrent</span>
@@ -290,13 +211,13 @@
 import { notify } from '../services/feedback'
 import { useLastAction } from '../services/lastAction'
 import UndoBar from '../components/UndoBar.vue'
-import { ref, onMounted, computed, watch, nextTick } from 'vue'
+import { ref, computed, watch, nextTick } from 'vue'
 import { TransactionsAPI } from '../services/api'
 import { dataStore } from '../services/dataStore'
 import { restorationSnapshots } from '../services/undoRestore'
 import { parseAmountQuery } from '../services/search'
 import { buildSearchIndex, filterByStatusAndPeriod, filterBySearch } from '../services/transactionFilters'
-import { flattenCategories, needsCategory } from '../services/categories'
+import { needsCategory } from '../services/categories'
 import { indexPayeesByName } from '../services/payee'
 import TransactionRow from '../components/TransactionRow.vue'
 import TransactionCreateModal from '../components/TransactionCreateModal.vue'
@@ -305,8 +226,9 @@ import TransactionBulkEditModal from '../components/TransactionBulkEditModal.vue
 import TransactionSplitModal from '../components/TransactionSplitModal.vue'
 import { useRowSelection } from '../services/rowSelection'
 import { DEFAULT_TRANSACTION_SORT, TRANSACTION_SORT_DIRECTIONS, isChronologicalSort, sortTransactions } from '../services/transactionSort'
-import { ariaSortOf, nextSort, sortIconOf } from '../services/tableSort'
-import MonthYearFilter from '../components/MonthYearFilter.vue'
+import { nextSort } from '../services/tableSort'
+import SortHeader from '../components/SortHeader.vue'
+import TransactionsToolbar from '../components/TransactionsToolbar.vue'
 import SkeletonRows from '../components/SkeletonRows.vue'
 import { monthHeadersByIndex, summarizeByMonth } from '../services/monthGroups'
 import Icon from '../components/Icon.vue'
@@ -314,8 +236,9 @@ import TransactionsSubNav from './TransactionsSubNav.vue'
 import AccountSummaryBar from '../components/AccountSummaryBar.vue'
 import { formatAmount, pluralize, toLocalIsoDate } from '../services/format'
 import { downloadCsv, safeFileName, transactionsToCsv } from '../services/csvExport'
-import { accountOptionLabel, activeAccounts, runningBalanceById } from '../services/accounts'
-import { alertApiError, refreshAfterSavedAction } from '../services/errors'
+import { activeAccounts, runningBalanceById } from '../services/accounts'
+import { refreshAfterSavedAction } from '../services/errors'
+import { accountsById, categoriesById, categoryLabelById, flatCategories, useSharedDataOnMount } from '../services/sharedData'
 import { useProgressiveList } from '../services/progressiveList'
 import { useElementHeight } from '../services/elementHeight'
 import { useTransactionCreation } from '../services/transactionCreation'
@@ -327,13 +250,14 @@ import { useTransactionsRouteQuery } from '../services/transactionsRouteQuery'
 import { useRouteActions } from '../services/routeActions'
 
 /*
- * Barre de filtres collée en haut pendant le défilement (CSS, voir
- * .transactions-toolbar) : l'en-tête du tableau et les intertitres de mois,
+ * Barre de filtres collée en haut pendant le défilement (voir
+ * TransactionsToolbar.vue) : l'en-tête du tableau et les intertitres de mois,
  * eux aussi collants, se placent juste en dessous grâce à la variable
  * --tx-toolbar-height. Sa hauteur varie (passage sur deux lignes en écran
  * étroit) : un ResizeObserver la tient à jour, sans aucun calcul au scroll.
  */
-const toolbarEl = ref(null)
+const toolbarComponent = ref(null)
+const toolbarEl = computed(() => toolbarComponent.value?.$el ?? null)
 const toolbarHeight = useElementHeight(toolbarEl)
 const stickyOffsetStyle = computed(() => ({ '--tx-toolbar-height': `${toolbarHeight.value}px` }))
 
@@ -355,7 +279,6 @@ const accounts = computed(() => dataStore.state.accounts)
 const entryAccounts = computed(() => activeAccounts(accounts.value))
 const transactionsLoaded = computed(() => dataStore.state.loaded.transactions && dataStore.state.loaded.accounts)
 const loadFailed = computed(() => dataStore.state.loadFailed)
-const categories = computed(() => dataStore.state.categories)
 const payees = computed(() => dataStore.state.payees)
 
 /**
@@ -451,32 +374,16 @@ const uncategorizedCount = computed(() =>
   transactions.value.filter(needsCategory).length
 )
 
-// Categories a plat { id, label, type, selectable } (voir flattenCategories),
-// partagees par les autocompletes et l'index de recherche ci-dessous.
-const flatCategories = computed(() => flattenCategories(categories.value))
-
-/**
- * Libelle categorie ("Parent : Enfant", meme format que CategoryAutocomplete
- * — voir flattenCategories) par id, pour que la recherche retrouve aussi une
- * transaction par sa categorie (ex: "Traitements et salaires : Salaire"),
- * pas seulement par tiers/montant.
- */
-const categoryLabelById = computed(() => {
-  const map = new Map()
-  for (const c of flatCategories.value) map.set(c.id, c.label)
-  return map
-})
-
 /**
  * Nom "brut" de la categorie (juste "Salaire", sans le prefixe parent ni
- * l'icone) par id — distinct de categoryLabelById ci-dessus : une recherche
+ * l'icone) par id — distinct de categoryLabelById (voir services/sharedData.js) : une recherche
  * exacte ("Salaire" entre guillemets) doit matcher ce nom precis, alors que
  * le libelle complet ("Traitements et salaires : Salaire") ne serait jamais
  * strictement egal a ce que l'utilisateur tape.
  */
 const categoryNameById = computed(() => {
   const map = new Map()
-  for (const c of categories.value) map.set(c.id, c.name)
+  for (const c of dataStore.state.categories) map.set(c.id, c.name)
   return map
 })
 
@@ -524,14 +431,6 @@ function exportCsv() {
 
 function toggleSort(key) {
   sort.value = nextSort(sort.value, key, TRANSACTION_SORT_DIRECTIONS)
-}
-
-function ariaSort(key) {
-  return ariaSortOf(sort.value, key)
-}
-
-function sortIcon(key) {
-  return sortIconOf(sort.value, key)
 }
 
 /**
@@ -619,13 +518,6 @@ watch(
   }
 )
 
-// Index Map (id -> objet) pour accounts/categories, precalcules une seule
-// fois quand ces listes changent (rarement), et passes en prop a chaque
-// TransactionRow : evite un scan lineaire de accounts/categories pour
-// chaque ligne affichee (categoryLabel/accountName vivent desormais dans
-// TransactionRow.vue et consomment ces Map en O(1)).
-const accountsById = computed(() => new Map(accounts.value.map(a => [a.id, a])))
-
 /**
  * Colonne « Solde » : seulement quand la liste est filtrée sur un compte (un
  * solde cumulé mélangeant plusieurs comptes n'aurait pas de sens). Calculé
@@ -637,7 +529,6 @@ const showBalance = computed(() => filterAccount.value != null && accountsById.v
 const runningBalances = computed(() =>
   showBalance.value ? runningBalanceById(dataStore.state.transactions, accountsById.value.get(filterAccount.value)) : null
 )
-const categoriesById = computed(() => new Map(categories.value.map(c => [c.id, c])))
 
 /** Validation et suppression des transactions en attente, édition et suppression des transactions cochées. */
 const {
@@ -724,22 +615,9 @@ const drillDownHasSmoothed = computed(() =>
 let markPageReady
 const pageReady = new Promise(resolve => { markPageReady = resolve })
 
-onMounted(async () => {
-  // Si le prechargement lance au demarrage de l'app est deja termine (cas
-  // courant), ceci est instantane et n'attend rien. Sinon (premier
-  // chargement de l'app directement sur /transactions), on attend juste
-  // cette premiere fois.
-  try {
-    await dataStore.ensureLoaded()
-  } catch (e) {
-    alertApiError('Erreur lors du chargement des données', e)
-    return
-  }
-  // Revalidation silencieuse en arriere-plan a chaque visite de la page,
-  // au cas ou des comptes/categories/tiers/transactions ont change depuis
-  // le prechargement (cree ailleurs, autre onglet...).
-  dataStore.revalidate()
-
+// Données du cache partagé (instantané si le préchargement de l'application
+// est terminé), puis paramètres d'URL appliqués.
+useSharedDataOnMount(() => {
   applyRouteQuery()
   markPageReady()
 })
@@ -766,23 +644,6 @@ useRouteActions({
    s'y déclenchait pour un simple espace et affichait un point après la case. */
 .transactions-table thead th:first-child,
 .transactions-table :deep(td:is(.cell-select, .cell-status)) { text-overflow: clip; }
-/* Recherche : poussée à droite de la barre d'outils (largeur gérée plus bas, voir #tx-search). */
-.search-field { margin-left: auto; }
-/* Filtre reçu du tableau de bord : pastille active avec bouton de retrait. */
-.drill-down-filter { display: flex; flex-direction: column; gap: 6px; }
-.drill-down-chip { gap: 6px; padding-right: 4px; cursor: default; }
-.drill-down-clear {
-  display: inline-flex;
-  border: 0;
-  border-radius: 50%;
-  padding: 2px;
-  background: transparent;
-  color: inherit;
-  cursor: pointer;
-}
-.drill-down-note { font-size: 12px; color: var(--amber); max-width: 320px; }
-.drill-down-clear:hover { background: color-mix(in srgb, var(--brand-text) 20%, transparent); }
-
 /*
  * Volontairement pas d'overflow-x ici : un position:sticky sur le thead
  * (ci-dessous) ne colle au scroll de la PAGE que si aucun ancêtre entre lui
@@ -907,26 +768,6 @@ useRouteActions({
   box-shadow: var(--sticky-edge-shadow);
 }
 
-/*
- * Separe visuellement les filtres (Compte, Periode) des actions en masse
- * (À traiter / Non categorisees / Tout valider) dans la barre d'outils :
- * sans ca, les 6 champs/boutons se suivaient avec le meme poids visuel et le
- * groupe "actions" se noyait parmi les filtres.
- */
-.toolbar-divider {
-  align-self: stretch;
-  width: 1px;
-  margin: 2px 3px 0;
-  background: var(--line-strong);
-}
-.toolbar-actions {
-  display: flex;
-  align-items: center;
-  align-self: flex-end;
-  gap: 7px;
-  flex-wrap: wrap;
-}
-
 .text-hint {
   font-size: 12px;
   color: var(--text-muted);
@@ -955,69 +796,12 @@ useRouteActions({
   letter-spacing: -0.035em;
 }
 
-/*
- * Barre de filtres toujours visible : collée en haut pendant le défilement.
- * La 2e ombre, pleine et de la couleur du fond de page, masque les lignes qui
- * défilent dans l'écart de 14 px entre la barre et l'en-tête du tableau.
- */
-.transactions-toolbar {
-  position: sticky;
-  top: 0;
-  z-index: 8;
-  align-items: flex-end;
-  gap: 14px;
-  padding: 16px;
-  margin: 0 0 14px;
-  background: var(--ink-900);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-sm), 0 15px 0 0 var(--ink-950);
-}
-
-/* Mobile : la barre (sur plusieurs lignes) prendrait la moitié de l'écran ;
-   elle défile normalement, comme l'en-tête du tableau à cette taille. */
+/* Mobile : la barre de filtres défile normalement (voir TransactionsToolbar.vue),
+   l'en-tête du tableau n'a donc plus à se placer sous elle. */
 @media (max-width: 760px) {
-  .transactions-toolbar {
-    position: static;
-    box-shadow: var(--shadow-sm);
-  }
   .transactions-page {
     --tx-toolbar-height: 0px !important;
   }
-}
-
-.transactions-toolbar .form-field {
-  min-width: 150px;
-}
-
-.transactions-toolbar .form-field select,
-.transactions-toolbar .form-field input {
-  min-height: 38px;
-}
-
-.transactions-toolbar .form-field:has(#tx-search) {
-  min-width: 230px;
-  flex: 1 1 260px;
-}
-
-.transactions-toolbar #tx-search {
-  width: 100%;
-  min-width: 0 !important;
-}
-
-.transactions-toolbar .toolbar-actions .btn {
-  min-height: 36px;
-  white-space: nowrap;
-}
-
-.transactions-toolbar .chip {
-  min-height: 34px;
-  background: var(--surface-sunken);
-}
-
-.transactions-toolbar .chip.active {
-  background: var(--brand);
-  color: var(--brand-text);
 }
 
 .transactions-page .transactions-table {
@@ -1077,42 +861,10 @@ useRouteActions({
   padding: 0 4px;
 }
 
-@media (max-width: 1180px) {
-  .transactions-toolbar {
-    align-items: stretch;
-  }
-  .transactions-toolbar .toolbar-divider {
-    display: none;
-  }
-  .transactions-toolbar .toolbar-actions {
-    flex: 1 1 100%;
-    align-self: auto;
-  }
-  .transactions-toolbar .form-field:has(#tx-search) {
-    flex: 1 1 240px;
-  }
-}
-
 @media (max-width: 700px) {
   .transactions-page .page-header {
     align-items: flex-start;
     gap: 12px;
-  }
-  .transactions-toolbar {
-    padding: 12px;
-    gap: 10px;
-  }
-  .transactions-toolbar .form-field,
-  .transactions-toolbar .form-field:has(#tx-search) {
-    flex: 1 1 100%;
-    min-width: 0;
-  }
-  .transactions-toolbar .toolbar-actions {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .transactions-toolbar .toolbar-actions .btn {
-    white-space: normal;
   }
 }
 

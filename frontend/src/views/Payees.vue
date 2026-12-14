@@ -96,23 +96,11 @@
                 @change="toggleAllIn(filteredPayeeIds)"
               />
             </th>
-            <th :aria-sort="ariaSort('name')">
-              <button type="button" class="sort-header" @click="toggleSort('name')">
-                Nom <Icon :name="sortIcon('name')" size="sm" />
-              </button>
-            </th>
+            <SortHeader :sort="sort" sort-key="name" label="Nom" @sort="toggleSort" />
             <th title="Insensible aux majuscules. Tapez juste 'Carrefour' pour reconnaître tout libellé qui le contient.">Motif de reconnaissance</th>
             <th class="num">Montant</th>
-            <th class="num" :aria-sort="ariaSort('count')">
-              <button type="button" class="sort-header" title="Trier par nombre de transactions" @click="toggleSort('count')">
-                Transactions <Icon :name="sortIcon('count')" size="sm" />
-              </button>
-            </th>
-            <th class="num" :aria-sort="ariaSort('lastDate')">
-              <button type="button" class="sort-header" title="Trier par date de la dernière transaction" @click="toggleSort('lastDate')">
-                Dernière <Icon :name="sortIcon('lastDate')" size="sm" />
-              </button>
-            </th>
+            <SortHeader class="num" :sort="sort" sort-key="count" label="Transactions" title="Trier par nombre de transactions" @sort="toggleSort" />
+            <SortHeader class="num" :sort="sort" sort-key="lastDate" label="Dernière" title="Trier par date de la dernière transaction" @sort="toggleSort" />
             <th>Catégorie associée</th>
             <th></th>
           </tr>
@@ -266,11 +254,11 @@ import { useRoute, useRouter } from 'vue-router'
 import { useRouteActions } from '../services/routeActions'
 import { PayeesAPI } from '../services/api'
 import { dataStore } from '../services/dataStore'
-import { flattenCategories, transactionSearchForPayee } from '../services/categories'
+import { transactionSearchForPayee } from '../services/categories'
+import { categoriesById, categoryLabelById, flatCategories, useSharedDataOnMount } from '../services/sharedData'
 import { splitPatternSegments } from '../services/payee'
 import { useInlineRowEdit } from '../services/inlineRowEdit'
 import { nextSort, sortPayees, usageByPayeeId } from '../services/payeeUsage'
-import { ariaSortOf, sortIconOf } from '../services/tableSort'
 import { formatAmount, formatDate, pluralize } from '../services/format'
 import { alertApiError, refreshAfterSavedAction } from '../services/errors'
 import { useProgressiveList } from '../services/progressiveList'
@@ -283,6 +271,7 @@ import PayeeMergeModal from '../components/PayeeMergeModal.vue'
 import PayeeCleanupModal from '../components/PayeeCleanupModal.vue'
 import Icon from '../components/Icon.vue'
 import CategoryChip from '../components/CategoryChip.vue'
+import SortHeader from '../components/SortHeader.vue'
 import SkeletonRows from '../components/SkeletonRows.vue'
 import UndoBar from '../components/UndoBar.vue'
 import { useLastAction } from '../services/lastAction'
@@ -305,7 +294,6 @@ const router = useRouter()
 const payees = computed(() => dataStore.state.payees)
 const payeesLoaded = computed(() => dataStore.state.loaded.payees)
 const loadFailed = computed(() => dataStore.state.loadFailed)
-const categories = computed(() => dataStore.state.categories)
 const searchQuery = ref('')
 const withoutCategoryOnly = ref(false)
 /** Valeurs de départ de la fenêtre « Nouveau tiers » (PayeeCreateModal.vue), null fenêtre fermée. */
@@ -327,17 +315,9 @@ const withoutCategoryCount = computed(() => payees.value.filter(p => !p.category
 const unusedOnly = ref(false)
 const unusedCount = computed(() => payees.value.filter(isUnused).length)
 
-const flatCategories = computed(() => flattenCategories(categories.value))
-const categoriesById = computed(() => new Map(categories.value.map(c => [c.id, c])))
 
 /** Segments du motif de chaque tiers, découpés une seule fois (affichés en pastilles séparées). */
 const patternSegmentsById = computed(() => new Map(payees.value.map(p => [p.id, splitPatternSegments(p.pattern)])))
-
-// Index Map (id -> libelle deja compose "Parent : Enfant"), precalcule une
-// seule fois quand `categories` change, pour eviter un scan lineaire de
-// flatCategories pour chaque tiers a chaque frappe dans la recherche (voir
-// filteredPayees ci-dessous, qui appelle categoryLabel pour chaque ligne).
-const categoryLabelById = computed(() => new Map(flatCategories.value.map(c => [c.id, c.label])))
 
 /** Champs de recherche normalisés par tiers, recalculés seulement quand tiers ou catégories changent (voir services/payeeFilters.js). */
 const payeeSearchIndexById = computed(() => buildPayeeSearchIndex(payees.value, categoryLabel))
@@ -357,6 +337,7 @@ const emptyListMessage = computed(() => hasSearch.value
   ? 'Aucun tiers ne correspond à cette recherche.'
   : 'Aucun tiers enregistré. Créez-en un pour catégoriser automatiquement vos imports (ex : nom "Carrefour", motif Carrefour, catégorie "Alimentation").')
 
+/** Libellé « Parent : Enfant » d'une catégorie, lu dans l'index partagé (voir services/sharedData.js) : aucun scan par tiers à la frappe. */
 function categoryLabel(categoryId) {
   if (!categoryId) return '—'
   return categoryLabelById.value.get(categoryId) || '—'
@@ -431,14 +412,6 @@ watch([searchQuery, withoutCategoryOnly, unusedOnly, sort], resetVisiblePayees)
 
 function toggleSort(key) {
   sort.value = nextSort(sort.value, key)
-}
-
-function ariaSort(key) {
-  return ariaSortOf(sort.value, key)
-}
-
-function sortIcon(key) {
-  return sortIconOf(sort.value, key)
 }
 
 /** Revalide le cache partage des tiers apres creation/edition/suppression/fusion, et purge la selection des tiers qui n'existent plus. */
@@ -568,23 +541,10 @@ const {
 const { cleanupItems, showCleanupModal, cleaning, cleanupNotice, loadCleanupItems, confirmCleanup } =
   usePayeeCleanup({ refreshAfterMutation, setLastAction })
 
-onMounted(async () => {
-  loadCleanupItems()
-  // Si le prechargement lance au demarrage de l'app est deja termine (cas
-  // courant), instantane. Sinon (arrivee directe sur /payees), on attend
-  // juste cette premiere fois — meme pattern que Transactions.vue.
-  try {
-    await dataStore.ensureLoaded()
-  } catch (e) {
-    alertApiError('Erreur lors du chargement des données', e)
-    return
-  }
-  // Revalidation silencieuse en arriere-plan a chaque visite de la page, au
-  // cas ou tiers/categories/transactions ont change depuis le prechargement.
-  dataStore.revalidate()
-
-  editPayeeFromRoute(route.query.editId)
-})
+onMounted(loadCleanupItems)
+// Données du cache partagé (instantané si le préchargement de l'application
+// est terminé), puis tiers demandé par la palette de commandes (?editId=).
+useSharedDataOnMount(() => editPayeeFromRoute(route.query.editId))
 
 /**
  * Arrivée depuis la palette de commandes (Ctrl+K, `?editId=<id>`) : le tiers

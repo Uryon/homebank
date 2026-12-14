@@ -67,7 +67,7 @@
               <template v-else>
                 <div class="cat-row-main">
                   <input type="checkbox" :value="root.id" v-model="selectedIds" :aria-label="'Sélectionner ' + root.name" @click.stop />
-                  <strong>{{ iconPrefix(root.icon) }}{{ root.name }}</strong>
+                  <strong class="cat-row-name" :title="root.name">{{ iconPrefix(root.icon) }}{{ root.name }}</strong>
                   <!-- Type déjà donné par la colonne : badge seulement pour « Les deux » -->
                   <span v-if="root.type === 'BOTH'" class="badge" :style="typeBadgeStyle(root.type)">{{ typeLabel(root.type) }}</span>
                   <span v-if="root.annualized" class="badge badge-annual" :title="ANNUAL_BADGE_TITLE">Annuelle</span>
@@ -98,7 +98,7 @@
               <template v-else>
                 <div class="cat-row-main cat-row-main-child">
                   <input type="checkbox" :value="child.id" v-model="selectedIds" :aria-label="'Sélectionner ' + child.name" @click.stop />
-                  <span>{{ iconPrefix(child.icon) }}{{ child.name }}</span>
+                  <span class="cat-row-name" :title="child.name">{{ iconPrefix(child.icon) }}{{ child.name }}</span>
                   <span v-if="child.annualized" class="badge badge-annual" :title="ANNUAL_BADGE_TITLE">Annuelle</span>
                 </div>
                 <CategoryRowActions :category="child" :transactions-link="transactionsLinkFor(child.id)" v-on="rowActionEvents" />
@@ -137,7 +137,7 @@
         </template>
         <template v-else>
           <div class="cat-row-main cat-hidden">
-            <span>{{ categoryFullLabel(item) }}</span>
+            <span class="cat-row-name" :title="categoryFullLabel(item)">{{ categoryFullLabel(item) }}</span>
             <span class="badge badge-muted">{{ typeLabel(item.type) }}</span>
             <span v-if="item.annualized" class="badge badge-annual" :title="ANNUAL_BADGE_TITLE">Annuelle</span>
           </div>
@@ -192,14 +192,15 @@
 
 <script setup>
 import { notify, askConfirm } from '../services/feedback'
-import { ref, onMounted, computed } from 'vue'
+import { ref, computed } from 'vue'
 import { useRouteActions } from '../services/routeActions'
 import { CategoriesAPI } from '../services/api'
 import { snapshotCategoryState } from '../services/categoryRestore'
 import { dataStore } from '../services/dataStore'
 import { parseSearchTerms } from '../services/search'
 import { alertApiError, refreshAfterSavedAction } from '../services/errors'
-import { categoryIconPrefix as iconPrefix, categoryTypeLabel as typeLabel, childrenByRootId, flattenCategories, transactionSearchForCategory } from '../services/categories'
+import { categoriesById as categoryById, flatCategories, useSharedDataOnMount } from '../services/sharedData'
+import { categoryIconPrefix as iconPrefix, categoryTypeLabel as typeLabel, childrenByRootId, transactionSearchForCategory } from '../services/categories'
 import { useInlineRowEdit } from '../services/inlineRowEdit'
 import MergeModal from '../components/MergeModal.vue'
 import CategoryCreateModal from '../components/CategoryCreateModal.vue'
@@ -247,7 +248,7 @@ const childrenByParentId = computed(() => childrenByRootId(categories.value))
 
 /** Lien vers les transactions de chaque catégorie (recherche de la page Transactions), recalculé seulement quand les catégories changent. */
 const transactionsSearchById = computed(() =>
-  new Map(flattenCategories(categories.value).map(entry => [entry.id, transactionSearchForCategory(entry)]))
+  new Map(flatCategories.value.map(entry => [entry.id, transactionSearchForCategory(entry)]))
 )
 
 function transactionsLinkFor(categoryId) {
@@ -352,11 +353,6 @@ function rootOptionLabel(root) {
 // Index Map (id racine -> type), pour resoudre le type herite d'une
 // categorie parente sans logique metier (.find()) dans le template.
 const rootTypeById = computed(() => new Map(roots.value.map(r => [r.id, r.type])))
-
-// Index Map (id -> categorie), pour eviter un scan lineaire de toutes les
-// categories a chaque libelle/recherche de parent (categoryFullLabel est
-// appele pour chaque ligne affichee).
-const categoryById = computed(() => new Map(categories.value.map(c => [c.id, c])))
 
 function typeBadgeStyle(type) {
   const colors = { EXPENSE: 'var(--coral)', INCOME: 'var(--mint)', BOTH: 'var(--azure)' }
@@ -564,17 +560,8 @@ async function saveCategoryEdit(id, form) {
   }
 }
 
-onMounted(async () => {
-  // Instantané si le préchargement de l'app est terminé (cas courant), puis
-  // revalidation silencieuse — même principe que Tiers et Transactions.
-  try {
-    await dataStore.ensureLoaded()
-  } catch (e) {
-    alertApiError('Erreur lors du chargement des données', e)
-    return
-  }
-  dataStore.revalidate()
-})
+// Données du cache partagé, puis revalidation silencieuse (voir services/sharedData.js).
+useSharedDataOnMount()
 
 // Actions lancées depuis la palette de commandes (Ctrl+K), voir services/routeActions.js.
 useRouteActions({ 'new-category': () => openCreate() })
@@ -585,7 +572,7 @@ useRouteActions({ 'new-category': () => openCreate() })
 .categories-page .toolbar { padding: 14px 16px; background: var(--ink-900); border: 1px solid var(--line); border-radius: var(--radius-lg); margin-bottom: 20px; }
 .categories-page .column-card { border: 1px solid var(--line); box-shadow: 0 2px 8px rgba(20, 30, 50, .035); }
 .categories-page .column-title { font-size: 11px; letter-spacing: .075em; }
-.categories-page .cat-row { min-height: 42px; padding: 5px 8px; border-radius: var(--radius-sm); transition: background .14s ease; }
+.categories-page .cat-row { min-height: 34px; padding: 2px 8px; border-radius: var(--radius-sm); transition: background .14s ease; }
 .categories-page .cat-row:hover { background: var(--row-hover); }
 /* Retrait des sous-catégories : même spécificité que la règle ci-dessus, sinon son padding l'annulait. */
 .categories-page .cat-row-child { padding-left: 32px; }
@@ -668,13 +655,62 @@ useRouteActions({ 'new-category': () => openCreate() })
   color: var(--text-faint);
   background: var(--ink-800);
 }
-.cat-root-group { margin-bottom: 18px; }
+.cat-root-group { margin-bottom: 6px; }
 /* Contenu d'une ligne hors édition : case, nom, badges. */
 .cat-row-main {
   display: flex;
+  flex: 1 1 auto;
   align-items: center;
   gap: 10px;
-  padding: 8px 0;
+  min-width: 0;
+  padding: 4px 0;
+}
+/* Colonne étroite : nom coupé par « … » (complet au survol) plutôt que
+   renvoyé à la ligne, ce qui doublait la hauteur de la ligne. */
+.cat-row-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cat-row-main > input,
+.cat-row-main > .badge {
+  flex-shrink: 0;
+}
+/* Hors édition : nom et boutons sur une seule ligne (voir CategoryRowActions.vue). */
+.cat-row:not(.cat-row-editing) {
+  flex-wrap: nowrap;
+  column-gap: 8px;
+}
+/* Avec une souris : boutons affichés par-dessus la fin de la ligne, au survol
+   seulement. Masqués, ils ne prennent plus de place, et les noms ne sont plus
+   coupés pour leur en laisser. Le bouton « annuelle » actif disparaît aussi
+   hors survol : le badge « Annuelle » le signale déjà. Fond dégradé, sur la
+   couleur de la carte puis celle de la ligne, pour couvrir proprement le nom. */
+@media (hover: hover) {
+  .cat-row:not(.cat-row-editing) {
+    position: relative;
+  }
+  .cat-row:not(.cat-row-editing) .cat-actions {
+    position: absolute;
+    top: 50%;
+    right: 8px;
+    transform: translateY(-50%);
+    padding-left: 16px;
+    background:
+      linear-gradient(to right, transparent, var(--row-hover) 16px),
+      linear-gradient(to right, transparent, var(--ink-900) 16px);
+    visibility: hidden;
+  }
+  .cat-row:has(input[type="checkbox"]:checked) .cat-actions {
+    background:
+      linear-gradient(to right, transparent, var(--azure-dim) 16px),
+      linear-gradient(to right, transparent, var(--ink-900) 16px);
+  }
+  .cat-row:hover .cat-actions,
+  .cat-row:focus-within .cat-actions {
+    visibility: visible;
+  }
 }
 .cat-row-main-child { color: var(--text-muted); }
 .badge-annual { background: var(--amber-dim); color: var(--amber); }

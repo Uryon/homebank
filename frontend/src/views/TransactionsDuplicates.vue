@@ -213,6 +213,7 @@ import { ref, computed, onMounted } from 'vue'
 import { TransactionsAPI } from '../services/api'
 import { alertApiError } from '../services/errors'
 import { dataStore } from '../services/dataStore'
+import { accountsById, categoriesById } from '../services/sharedData'
 import { onReconnect } from '../services/reconnect'
 import { formatAmount, formatDate } from '../services/format'
 import { deleteLabel, groupKey, keeperId, splitDuplicateGroups } from '../services/duplicateGroups'
@@ -233,9 +234,7 @@ const hasAnyGroup = computed(() => groups.value.length > 0)
 /** Occurrences conservées par le bouton de chaque groupe certain, calculées une fois par chargement. */
 const keeperIds = computed(() => new Set(certainGroups.value.map(keeperId)))
 
-// Index id -> objet, pour éviter un scan linéaire par ligne affichée.
-const accountsById = computed(() => new Map(dataStore.state.accounts.map(a => [a.id, a])))
-const categoriesById = computed(() => new Map(dataStore.state.categories.map(c => [c.id, c])))
+// Index id -> objet, pour éviter un scan linéaire par ligne affichée (comptes et catégories : voir services/sharedData.js).
 const payeesById = computed(() => new Map(dataStore.state.payees.map(p => [p.id, p])))
 
 function accountName(accountId) {

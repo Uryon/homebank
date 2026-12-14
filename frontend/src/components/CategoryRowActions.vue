@@ -49,12 +49,12 @@ const visibilityAriaLabel = computed(() => `${props.category.hidden ? 'Réaffich
 </script>
 
 <style scoped>
-/* En flex-wrap plutot que de laisser les <button> deborder en agrandissant
-   la ligne de facon desordonnee : s'ils ne tiennent pas sur une ligne, ils
-   repassent proprement a la ligne, alignes a droite. */
+/* Toujours sur la ligne du nom (coupé par « … » s'il manque de place, voir
+   Categories.vue) : invisibles hors survol, ces boutons gardaient
+   leur place, et repassés à la ligne ils doublaient la hauteur de la ligne. */
 .cat-actions {
   display: flex;
-  flex-wrap: wrap;
+  flex-shrink: 0;
   gap: 6px;
   justify-content: flex-end;
 }
