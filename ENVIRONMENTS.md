@@ -37,8 +37,8 @@ http://127.0.0.1:5173). Son pendant **« All PROD »** lance `Back PROD` (vraie 
 Ces configurations sont enregistrées dans les réglages locaux d'IntelliJ (`.idea/workspace.xml`, non
 versionné).
 
-Le raccourci `HomeBank.lnk` (voir README) utilise toujours la vraie base : arrêter « All TEST » avant
-de s'en servir, il signale sinon qu'un serveur de test occupe le port 8080.
+L'application de bureau (raccourci « HomeBank », voir README) utilise toujours la vraie base, sur son
+propre port (8090) : elle peut tourner en même temps que « All TEST ».
 
 ### Lancer ce profil en ligne de commande (alternative)
 
@@ -57,7 +57,7 @@ Utilisateur : `sa`, mot de passe : (vide).
 
 | | Environnement par défaut (`.jar`) | Profil `test` |
 |---|---|---|
-| Commande | `HomeBank.lnk`, « All PROD », ou `java -jar target/homebank-1.0.0.jar` | « All TEST », ou `-Dspring-boot.run.profiles=test` |
+| Commande | raccourci « HomeBank » (application de bureau), « All PROD », ou `java -jar target/homebank-1.0.0.jar` | « All TEST », ou `-Dspring-boot.run.profiles=test` |
 | Base de données | PostgreSQL (tes vraies données) | H2 en mémoire (recréée à chaque démarrage) |
 | Données | Les tiennes, persistantes | Jeu de démonstration généré automatiquement |
 | Fichier de conf | `application.properties` | `application-test.properties` |

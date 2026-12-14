@@ -13,7 +13,7 @@
     </div>
     <div v-for="kpi in monthKpis" :key="kpi.key" class="card kpi">
       <div class="stat-label">
-        {{ kpi.label }} ({{ monthLabel }})
+        {{ kpi.label }} ({{ monthInSentence }})
         <span v-if="summary.forecast" class="forecast-badge" title="Mois pas encore terminé : montant prévisionnel (moyenne des mois précédents)">Prévu</span>
       </div>
       <div class="stat-value amount" :class="monthKnown ? [kpi.tone, { 'forecast-cell': summary.forecast }] : null">
@@ -65,6 +65,8 @@ const props = defineProps({
 })
 
 const totalBalanceClass = computed(() => amountToneClass(props.totalBalance))
+/** Mois en milieu de phrase, sans majuscule : « Revenus (octobre 2026) ». */
+const monthInSentence = computed(() => props.monthLabel.toLocaleLowerCase('fr-FR'))
 /** Analyse du mois chargée : avant (ou en cas d'échec), « — » plutôt que 0,00 €. */
 const monthKnown = computed(() => !!props.monthlyAnalysis)
 /** Solde réel de fin de mois sur 12 mois (sans le prévisionnel), pour la courbe miniature du solde. */

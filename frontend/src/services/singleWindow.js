@@ -1,9 +1,9 @@
 /**
  * Une seule fenêtre HomeBank à la fois.
  *
- * Le raccourci (HomeBank.vbs) n'ouvre qu'une fenêtre, mais Ctrl+N ou un lien
- * ouvert dans une nouvelle fenêtre en ouvrait une deuxième sur les mêmes
- * données : deux saisies concurrentes pouvaient s'écraser. La fenêtre active
+ * Dans un navigateur, Ctrl+N ou un lien ouvert dans une nouvelle fenêtre en
+ * ouvrait une deuxième sur les mêmes données : deux saisies concurrentes
+ * pouvaient s'écraser. La fenêtre active
  * tient un verrou du navigateur (Web Locks API, partagé par toutes les
  * fenêtres du même profil et de la même adresse, rendu automatiquement à la
  * fermeture). Une autre fenêtre reste inactive (l'appli n'y est pas montée,

@@ -13,7 +13,7 @@
         v-for="l in loans"
         :key="l.id"
         class="card loan-card"
-        :class="{ active: selectedId === l.id }"
+        :class="{ active: selectedId === l.id, 'loan-card-finished': !isOngoingLoan(l) }"
         @click="select(l.id)"
       >
         <div class="loan-head">
@@ -82,7 +82,7 @@
       <canvas ref="balanceChart" height="90"></canvas>
     </div>
 
-    <div v-if="selectedLoan" class="card loan-detail-card">
+    <div v-if="selectedLoan" class="card loan-detail-card loan-schedule-card">
       <div class="card-title loan-schedule-title">Tableau d'amortissement</div>
       <div class="table-scroll loan-schedule-scroll" ref="scheduleScroll">
         <table class="plain-table loan-schedule-table">
@@ -190,7 +190,7 @@ import { LoansAPI } from '../services/api'
 import { MAX_DATE, MIN_DATE, formatAmount, formatRate, toLocalIsoDate } from '../services/format'
 import {
   MAX_TERM_MONTHS, annualRateError, hasInsurance, formatScheduleDate as formatDate, loanPayload, markCurrentRow, monthlyPaymentFor,
-  ownedAmount, ownedPercent, progressPercent, termMonthsError, totalMonthly
+  ownedAmount, ownedPercent, progressPercent, termMonthsError, totalMonthly, isOngoingLoan, defaultLoan
 } from '../services/loanMath'
 import { loanBalanceChartConfig } from '../services/loanChart'
 import { alertApiError, refreshAfterSavedAction } from '../services/errors'
@@ -257,7 +257,7 @@ const scheduleRows = computed(() => markCurrentRow(schedule.value))
 async function loadLoans() {
   loans.value = await LoansAPI.list()
   if (!selectedId.value && loans.value.length) {
-    selectedId.value = loans.value[0].id
+    selectedId.value = defaultLoan(loans.value).id
   }
 }
 
@@ -606,5 +606,29 @@ useRouteActions({ 'new-loan': openCreate })
 }
 .text-muted {
   color: var(--text-muted);
+}
+
+/* Page Prêts ajoutée au PDF du tableau de bord (voir desktop/src/exportPdf.js) :
+   cartes des prêts en cours et courbe du capital restant dû, sans le tableau
+   d'amortissement ni les prêts déjà remboursés (demande explicite). */
+@media print {
+  .loan-card-finished,
+  .loan-schedule-card,
+  .loans-page .page-header .btn,
+  .loans-page .hover-actions { display: none; }
+
+  /* Page à part dans le PDF : son titre en tête de page. */
+  .loans-page .page-header { margin-bottom: 14px; }
+  .loan-grid { grid-template-columns: 1fr; margin-bottom: 0; }
+  .loans-page .loan-card,
+  .loans-page .loan-card.active {
+    cursor: default;
+    transform: none;
+    border-color: var(--line);
+    box-shadow: none;
+  }
+  /* Carte en pleine largeur : les quatre chiffres sur une ligne. */
+  .loan-meta { grid-template-columns: repeat(4, 1fr); }
+  .loans-page > .card { box-shadow: none; }
 }
 </style>

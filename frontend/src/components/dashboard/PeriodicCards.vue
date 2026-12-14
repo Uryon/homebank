@@ -126,6 +126,12 @@ function groupRows(group, sign) {
 .plain-table tr:last-child td {
   border-bottom: none;
 }
+/* Liste déjà encadrée par la carte : sans second cadre, les noms des tiers
+   ne sont plus collés à sa bordure. */
+.periodic-table-wrap .plain-table {
+  border: none;
+  border-radius: 0;
+}
 
 .periodic-total {
   display: flex;
@@ -145,16 +151,5 @@ function groupRows(group, sign) {
 
 .compact-empty-state {
   padding: 24px 16px;
-}
-
-@media print {
-  .periodic-grid {
-    margin-bottom: 28px;
-  }
-  /* Pas de barre de défilement sur papier : liste entière. */
-  .periodic-table-wrap {
-    max-height: none;
-    overflow: visible;
-  }
 }
 </style>

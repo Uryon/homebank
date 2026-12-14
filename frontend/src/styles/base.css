@@ -620,8 +620,8 @@ code {
     *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
 }
 
-/* --- Export PDF du tableau de bord (voir export/export-dashboard.mjs) :
-   Playwright imprime en media "print". On masque la sidebar (inutile sur un
+/* --- Export PDF du tableau de bord (voir desktop/src/exportPdf.js) :
+   impression en media "print". On masque la sidebar (inutile sur un
    PDF, elle prenait toute la hauteur de page sans apporter d'info) pour
    redonner toute la largeur au contenu, et on evite de couper une carte
    (donc un graphique Chart.js) au milieu d'un saut de page — sauf les
@@ -655,6 +655,19 @@ th[aria-sort="descending"] .sort-header { color: var(--text-primary); }
 .print-only { display: none; }
 
 @media print {
+    /* Papier : fond blanc jusqu'aux marges (le fond bleuté de l'écran
+       s'arrêtait en rectangle au bord des marges) et aucune ombre (rendues en
+       halos gris épais dans le PDF) ; les cartes gardent leur bordure. */
+    :root {
+        --shadow-xs: none;
+        --shadow-sm: none;
+        --shadow-md: none;
+        --shadow-lg: none;
+        --shadow-card: none;
+        --hero-shadow: none;
+    }
+    html, body, .app-shell, .main-content { background: #fff; }
+    .card { border-color: var(--line-strong); }
     .screen-only { display: none; }
     .print-only { display: inline; }
     .sidebar { display: none; }
@@ -690,15 +703,15 @@ th[aria-sort="descending"] .sort-header { color: var(--text-primary); }
         page-break-before: avoid;
     }
 
-    /* Export en 2 passes fusionnees (voir export/export-dashboard.mjs) :
+    /* Export en 2 passes fusionnees (voir desktop/src/exportPdf.js) :
        le tableau de bord entier ne tient pas dans une seule orientation —
        les tableaux d'analyse mensuelle (12 mois + moyenne/total) ont besoin
-       du paysage, mais le reste se lit mieux en portrait sur un telephone
-       (l'export est consulte a distance, voir ServiceExport). Le script
-       capture donc la meme page deux fois avec l'une ou l'autre de ces
-       classes sur <html>, puis fusionne les deux PDF resultants. */
+       du paysage, le reste se lit mieux en portrait. L'export capture donc
+       la meme page deux fois avec l'une ou l'autre de ces classes sur
+       <html>, puis fusionne les deux PDF resultants. Pages paysage sans
+       l'en-tete « Tableau de bord », deja en tete du PDF. */
     .pdf-cacher-tableaux-larges .monthly-analysis-card { display: none; }
-    .pdf-ne-montrer-que-tableaux-larges .dashboard-page > *:not(.monthly-analysis-card):not(.page-header) {
+    .pdf-ne-montrer-que-tableaux-larges .dashboard-page > *:not(.monthly-analysis-card) {
         display: none;
     }
 }

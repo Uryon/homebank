@@ -3,9 +3,8 @@
 //   npm run construire            (dans desktop/)
 //   npm run construire -- --demo  (version de démonstration, voir plus bas)
 //
-// À relancer après chaque modification du code : contrairement à
-// HomeBank.vbs, l'application ne compile rien au lancement (c'est ce qui la
-// rend rapide à démarrer).
+// À relancer après chaque modification du code : l'application ne compile
+// rien au lancement (c'est ce qui la rend rapide à démarrer).
 //
 // Étapes :
 // 1. interface compilée (frontend/dist) ;
@@ -18,8 +17,7 @@
 //    données d'une ouverture de l'appli puis s'arrête (voir
 //    config.EntrainementDemarrage). Uniquement des lectures ; il applique
 //    toutefois, comme tout démarrage, les migrations Flyway en attente ;
-// 6. raccourci « HomeBank » dans le menu Démarrer (celui du lanceur
-//    HomeBank.vbs devient « HomeBank (ancien lanceur) ») ; seul : --raccourci.
+// 6. raccourci « HomeBank » dans le menu Démarrer ; seul : --raccourci.
 //
 // --demo : profil Spring « test » (base H2 en mémoire, données de
 // démonstration), port 18090, PDF et journaux dans out/demo-donnees. Sans
@@ -172,7 +170,6 @@ async function preparerRessources(jdk) {
     'extract', '--destination', dossierServeur
   ])
   cpSync(path.join(FRONTEND, 'dist'), path.join(RESSOURCES, 'interface'), { recursive: true })
-  cpSync(path.join(RACINE, 'export', 'annotation-pdf.mjs'), path.join(RESSOURCES, 'annotation-pdf.mjs'))
   const configuration = { racine: RACINE }
   if (DEMO) {
     configuration.demo = {
@@ -216,11 +213,9 @@ async function entrainerCacheAot() {
 }
 
 /**
- * Raccourci « HomeBank » du menu Démarrer vers l'application. Celui du
- * lanceur HomeBank.vbs portait ce nom : il est gardé en secours sous
- * « HomeBank (ancien lanceur) » (deux « HomeBank » faisaient lancer l'ancien
- * par erreur, vérifié). Un raccourci d'une construction précédente
- * (« HomeBank (application) ») est retiré.
+ * Raccourci « HomeBank » du menu Démarrer vers l'application. Ceux d'anciennes
+ * versions (« HomeBank (application) », « HomeBank (ancien lanceur) » du
+ * lanceur HomeBank.vbs retiré) sont supprimés.
  */
 function creerRaccourci() {
   etape('Raccourci du menu Démarrer')
@@ -228,9 +223,8 @@ function creerRaccourci() {
   const script = [
     '$shell = New-Object -ComObject WScript.Shell',
     '$actuel = Join-Path $env:HB_PROGRAMMES "HomeBank.lnk"',
-    'if ((Test-Path $actuel) -and ($shell.CreateShortcut($actuel).Arguments -like "*HomeBank.vbs*")) {',
-    '  Move-Item -Force $actuel (Join-Path $env:HB_PROGRAMMES "HomeBank (ancien lanceur).lnk") }',
-    'Remove-Item -ErrorAction SilentlyContinue (Join-Path $env:HB_PROGRAMMES "HomeBank (application).lnk")',
+    'foreach ($ancien in "HomeBank (application).lnk", "HomeBank (ancien lanceur).lnk") {',
+    '  Remove-Item -ErrorAction SilentlyContinue (Join-Path $env:HB_PROGRAMMES $ancien) }',
     '$raccourci = $shell.CreateShortcut($actuel)',
     '$raccourci.TargetPath = $env:HB_CIBLE',
     '$raccourci.WorkingDirectory = $env:HB_DOSSIER',

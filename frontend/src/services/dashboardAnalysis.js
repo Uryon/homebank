@@ -79,15 +79,6 @@ function addRowValues(target, source, months) {
   target.previousTotal += Number(source.previousTotal || 0)
 }
 
-/**
- * Ligne sans rien à montrer : nulle sur toute la fenêtre ET sur l'année
- * précédente. Une catégorie active l'an dernier seulement reste affichée,
- * pour que sa disparition se voie dans la comparaison (voir yearOverYearChange).
- */
-function hasNothingToShow(row, months) {
-  return isEmptyRow(row, months) && !Number(row.previousTotal || 0)
-}
-
 /** Nouveau groupe vierge (valeurs à zéro) pour la catégorie racine de row (voir analysisGroup). */
 function newAnalysisGroup(row, months) {
   return {
@@ -133,13 +124,15 @@ export function analysisGroup(rows, months) {
   // Un parent qui n'a que des sous-catégories doit quand même afficher leur total.
   for (const group of groups.values()) {
     for (const child of group.children) addRowValues(group, child, months)
-    // Sous-catégorie à 0 sur tous les mois (et l'an dernier) : rien à lire, on ne l'affiche pas.
-    group.children = group.children.filter(child => !hasNothingToShow(child, months))
+    // Sous-catégorie à 0 sur tous les mois de la fenêtre : rien à lire, on ne
+    // l'affiche pas, même active l'an dernier (son montant reste compté dans
+    // la colonne « 12 mois préc. » de son groupe).
+    group.children = group.children.filter(child => !isEmptyRow(child, months))
     group.children.sort(byNameFr)
   }
 
   return Array.from(groups.values())
-    .filter(group => !hasNothingToShow(group, months))
+    .filter(group => !isEmptyRow(group, months))
     .sort(byNameFr)
 }
 

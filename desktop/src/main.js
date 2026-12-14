@@ -1,7 +1,6 @@
 /**
  * Application de bureau HomeBank : une fenêtre à elle (nom et icône dans la
- * barre des tâches et le menu Démarrer), qui remplace la fenêtre Edge du
- * lanceur HomeBank.vbs.
+ * barre des tâches et le menu Démarrer).
  *
  * Lancement : le serveur démarre dès le clic (voir serveur.js) et
  * l'interface s'affiche aussitôt, lue sur le disque (voir protocole.js) : ses
@@ -169,8 +168,7 @@ async function exporter() {
   const debut = Date.now()
   const { fichiers, etapes } = await exporterTableauDeBord({
     urlServeur: serveur.url,
-    dossierSortie: config.dossierSortie,
-    annotationPdf: config.annotationPdf
+    dossierSortie: config.dossierSortie
   })
   journal.ecrire(`Export PDF terminé en ${((Date.now() - debut) / 1000).toFixed(1)} s (${etapes}) : ${fichiers.join(' ; ')}`)
   return fichiers

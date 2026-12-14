@@ -1,32 +1,29 @@
 /**
- * Export du tableau de bord en PDF par l'application de bureau, à la
- * fermeture et après un rapprochement validé. Mêmes fichiers et même mise en
- * page que export/export-dashboard.mjs (Playwright), dont il reprend les
- * réglages : Electron embarque le même moteur (Chromium), piloté ici par les
- * mêmes commandes du protocole DevTools que Playwright envoie (taille de
- * fenêtre, média imprimé), et imprimé avec les mêmes réglages.
+ * Export du tableau de bord en PDF (tableau-de-bord.pdf, A4) par
+ * l'application de bureau, à la fermeture et après un rapprochement validé. Réglages repris de l'ancien
+ * export par Playwright : Electron embarque le même moteur (Chromium), piloté
+ * ici par les mêmes commandes du protocole DevTools (taille de fenêtre, média
+ * imprimé), et imprimé avec les mêmes réglages.
  *
- * - tableau-de-bord.pdf : parties en portrait puis grands tableaux de 12 mois
- *   en paysage (classes CSS d'export, voir style.css), fusionnées ;
- * - tableau-de-bord-telephone.pdf : une seule longue page à la largeur d'un
- *   téléphone, dans la mise en page mobile.
+ * Pages fusionnées dans cet ordre : première page du tableau de bord en
+ * portrait, grands tableaux de 12 mois en paysage (lus en priorité, donc dès
+ * la page 2), suite du tableau de bord en portrait, puis page Prêts (s'il
+ * reste un prêt en cours). Classes CSS d'export : voir style.css.
  *
- * Différence : pas de second navigateur à lancer ni de Node à démarrer, la
- * page est chargée par une fenêtre invisible de l'application, pendant que
- * le serveur tourne encore. Session à part, en mémoire : réglages de
+ * Pas de second navigateur à lancer ni de Node à démarrer : la page est
+ * chargée par une fenêtre invisible de l'application, pendant que le serveur
+ * tourne encore. Session à part, en mémoire : réglages de
  * l'interface par défaut (thème clair…), comme le navigateur neuf de Playwright.
  */
 import { BrowserWindow } from 'electron'
 import { mkdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import { pathToFileURL } from 'node:url'
-// Version ESM d'un seul fichier : voir export/export-dashboard.mjs.
+// Version ESM d'un seul fichier de pdf-lib.
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib/dist/pdf-lib.esm.min.js'
+import { annoter, datesExport } from './annotationPdf.js'
 
 const LARGEUR = 1440
 const HAUTEUR = 1024
-const LARGEUR_TELEPHONE = 412
-const MARGE_TELEPHONE = { haut: 30, bas: 30, cote: 12 }
 const CLASSES_EXPORT = ['pdf-cacher-tableaux-larges', 'pdf-ne-montrer-que-tableaux-larges']
 const DELAI_GRAPHIQUES_MS = 20_000
 /**
@@ -39,13 +36,27 @@ const DELAI_RESEAU_MAX_MS = 30_000
 
 /** Format A4 de Playwright, en pouces (unité de Page.printToPDF). */
 const A4 = { largeur: 8.27, hauteur: 11.7 }
-const pouces = { mm: valeur => valeur / 25.4, px: valeur => valeur / 96 }
+const pouces = { mm: valeur => valeur / 25.4 }
+const PX_PAR_POUCE = 96
+/**
+ * Densité des graphiques pendant l'impression : dessinés à la largeur de la
+ * page, ils restent nets dans le PDF (ils l'étaient auparavant parce que
+ * dessinés à 1440 px puis réduits).
+ */
+const DENSITE_IMPRESSION = 2
+/**
+ * Échelle des pages en portrait : la page est mise en forme sur 733 / 0,7
+ * ≈ 1 047 px puis réduite, comme le faisait Chromium de lui-même avant
+ * (réduction automatique d'environ 0,69) : même densité de texte.
+ */
+const ECHELLE_PORTRAIT = 0.7
 const MARGES_A4 = { marginTop: pouces.mm(10), marginBottom: pouces.mm(14), marginLeft: pouces.mm(8), marginRight: pouces.mm(8) }
 
 /** Réduction des animations : graphiques dessinés dès leur création (voir frontend/src/services/chart.js). */
 const MOINS_D_ANIMATIONS = [{ name: 'prefers-reduced-motion', value: 'reduce' }]
 
 const DELAI_SCRIPT_MS = 10_000
+const DELAI_REDIMENSIONNEMENT_MS = 150
 
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms))
 
@@ -80,14 +91,24 @@ function chronometre() {
   }
 }
 
+/** Même règle que isOngoingLoan (frontend/src/services/loanMath.js) : capital encore dû. */
+function pretEnCours(pret) {
+  return Number(pret.currentRemainingBalance) > 0
+}
+
+async function lireJson(url) {
+  const reponse = await fetch(url)
+  if (!reponse.ok) throw new Error(`${url} : HTTP ${reponse.status}`)
+  return reponse.json()
+}
+
 /**
- * @param {{ urlServeur: string, dossierSortie: string, annotationPdf: string }} options
- * @returns {Promise<{ fichiers: string[], etapes: string }>} chemins des deux PDF écrits, durée des étapes
+ * @param {{ urlServeur: string, dossierSortie: string }} options
+ * @returns {Promise<{ fichiers: string[], etapes: string }>} chemin du PDF écrit, durée des étapes
  */
-async function exporter({ urlServeur, dossierSortie, annotationPdf }) {
+async function exporter({ urlServeur, dossierSortie }) {
   const chrono = chronometre()
-  const { annoter, datesExport } = await import(pathToFileURL(annotationPdf).href)
-  const dernierImport = await (await fetch(`${urlServeur}api/import/last`)).json()
+  const [dernierImport, prets] = await Promise.all([lireJson(`${urlServeur}api/import/last`), lireJson(`${urlServeur}api/loans`)])
   const textes = { ...datesExport(dernierImport?.dateTime ?? ''), producteur: 'HomeBank (application de bureau)' }
 
   const fenetre = new BrowserWindow({
@@ -107,43 +128,65 @@ async function exporter({ urlServeur, dossierSortie, annotationPdf }) {
     cdp.attach('1.3')
     await cdp.sendCommand('Emulation.setDeviceMetricsOverride', { width: LARGEUR, height: HAUTEUR, deviceScaleFactor: 1, mobile: false })
     await cdp.sendCommand('Emulation.setEmulatedMedia', { media: '', features: MOINS_D_ANIMATIONS })
-    const reseauCalme = surveillerReseau(cdp)
-    await fenetre.loadURL(urlServeur)
-    chrono.etape('page')
-    await reseauCalme()
-    chrono.etape('données')
-    await attendreGraphiquesDessines(fenetre)
-    chrono.etape('graphiques')
+    await chargerPage(cdp, fenetre, urlServeur, '.dashboard-page', chrono)
 
-    const portrait = await imprimer(fenetre, 'pdf-cacher-tableaux-larges', { paperWidth: A4.largeur, paperHeight: A4.hauteur, ...MARGES_A4 })
-    const paysage = await imprimer(fenetre, 'pdf-ne-montrer-que-tableaux-larges', { paperWidth: A4.largeur, paperHeight: A4.hauteur, landscape: true, ...MARGES_A4 })
+    const portrait = await imprimer(cdp, fenetre, 'pdf-cacher-tableaux-larges', { paperWidth: A4.largeur, paperHeight: A4.hauteur, scale: ECHELLE_PORTRAIT, ...MARGES_A4 })
+    const paysage = await imprimer(cdp, fenetre, 'pdf-ne-montrer-que-tableaux-larges', { paperWidth: A4.largeur, paperHeight: A4.hauteur, landscape: true, ...MARGES_A4 })
+    chrono.etape('impression')
+
+    // Page Prêts (voir frontend/src/views/Loans.vue, styles d'impression) :
+    // cartes des prêts en cours et courbe du capital restant dû. Prêts tous
+    // remboursés (encore enregistrés, à 0) : pas de page.
+    let pagesPrets = null
+    if (prets.some(pretEnCours)) {
+      await chargerPage(cdp, fenetre, `${urlServeur}loans`, '.loans-page')
+      pagesPrets = await imprimer(cdp, fenetre, null, { paperWidth: A4.largeur, paperHeight: A4.hauteur, scale: ECHELLE_PORTRAIT, ...MARGES_A4 })
+      chrono.etape('prêts')
+    }
+
     const documentA4 = await PDFDocument.create()
-    for (const octets of [portrait, paysage]) {
-      const source = await PDFDocument.load(octets)
-      for (const page of await documentA4.copyPages(source, source.getPageIndices())) documentA4.addPage(page)
+    const sourcePortrait = await PDFDocument.load(portrait)
+    const [premierePage, ...suitePortrait] = sourcePortrait.getPageIndices()
+    const morceaux = [
+      [sourcePortrait, [premierePage]],
+      await toutesLesPages(paysage),
+      [sourcePortrait, suitePortrait],
+      pagesPrets && await toutesLesPages(pagesPrets)
+    ]
+    for (const [source, indices] of morceaux.filter(Boolean)) {
+      for (const page of await documentA4.copyPages(source, indices)) documentA4.addPage(page)
     }
     await annoter(documentA4, { StandardFonts, rgb }, textes)
-    chrono.etape('A4')
 
     await mkdir(dossierSortie, { recursive: true })
     const cheminA4 = path.join(dossierSortie, 'tableau-de-bord.pdf')
-    const cheminTelephone = path.join(dossierSortie, 'tableau-de-bord-telephone.pdf')
-    // PDF A4 mis en forme et écrit pendant l'impression de la version téléphone
-    // (près d'une seconde de gagnée : pdf-lib rend la main entre deux paquets
-    // d'objets, l'impression se fait dans le processus de la page).
-    const ecritureA4 = documentA4.save().then(octets => writeFile(cheminA4, octets))
-    ecritureA4.catch(() => {}) // erreur relevée par l'await plus bas, pas en « rejet non traité » entre-temps
-    const documentTelephone = await PDFDocument.load(await imprimerTelephone(cdp, fenetre))
-    await annoter(documentTelephone, { StandardFonts, rgb }, textes)
-    chrono.etape('téléphone')
-    await writeFile(cheminTelephone, await documentTelephone.save())
-    await ecritureA4
+    await writeFile(cheminA4, await documentA4.save())
     chrono.etape('écriture')
-    return { fichiers: [cheminA4, cheminTelephone], etapes: chrono.resume() }
+    return { fichiers: [cheminA4], etapes: chrono.resume() }
   } finally {
     if (cdp.isAttached()) cdp.detach()
     fenetre.destroy()
   }
+}
+
+async function toutesLesPages(octets) {
+  const source = await PDFDocument.load(octets)
+  return [source, source.getPageIndices()]
+}
+
+/**
+ * Ouvre une page de l'appli et attend qu'elle soit complète : données reçues
+ * (réseau calme), puis graphiques dessinés. Étapes notées dans le chronomètre
+ * s'il est fourni.
+ */
+async function chargerPage(cdp, fenetre, url, selecteurPage, chrono) {
+  const reseauCalme = surveillerReseau(cdp)
+  await fenetre.loadURL(url)
+  chrono?.etape('page')
+  await reseauCalme()
+  chrono?.etape('données')
+  await attendreGraphiquesDessines(fenetre, selecteurPage)
+  chrono?.etape('graphiques')
 }
 
 /**
@@ -170,24 +213,30 @@ function surveillerReseau(cdp) {
   }
 }
 
-/** Voir attendreGraphiquesDessines dans export/export-dashboard.mjs. */
-async function attendreGraphiquesDessines(fenetre) {
+/**
+ * Attend que chaque graphique de la page soit dessiné. La page est
+ * ouverte en mode « moins d'animations » : l'appli coupe alors les animations
+ * de Chart.js (voir frontend/src/services/chart.js), et un graphique est
+ * dessiné dès sa création, qui marque son canvas ($chartjs). Le canvas de
+ * « Où va mon argent ? » n'existe que s'il y a des dépenses à montrer : tout
+ * canvas présent a donc son graphique.
+ */
+async function attendreGraphiquesDessines(fenetre, selecteurPage) {
   const debut = Date.now()
   const dessines = `(() => {
-    const canvas = [...document.querySelectorAll('.dashboard-page canvas')]
+    const canvas = [...document.querySelectorAll(${JSON.stringify(selecteurPage + ' canvas')})]
     return canvas.length > 0 && canvas.every(c => c.$chartjs)
   })()`
   while (!await executer(fenetre, dessines)) {
-    if (Date.now() - debut > DELAI_GRAPHIQUES_MS) throw new Error('Graphiques du tableau de bord non dessinés à temps : PDF non écrit.')
+    if (Date.now() - debut > DELAI_GRAPHIQUES_MS) throw new Error(`Graphiques de ${selecteurPage} non dessinés à temps : PDF non écrit.`)
     await pause(50)
   }
   await deuxImages(fenetre)
 }
 
 /** Redimensionnement des graphiques à leur conteneur (image suivante). */
-function deuxImages(fenetre, puisMs = 0) {
-  return executer(fenetre,
-    `new Promise(fin => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(fin, ${puisMs}))))`)
+function deuxImages(fenetre) {
+  return executer(fenetre, 'new Promise(fin => requestAnimationFrame(() => requestAnimationFrame(fin)))')
 }
 
 function activerClasseExport(fenetre, classe) {
@@ -200,11 +249,11 @@ function activerClasseExport(fenetre, classe) {
  * webContents.printToPDF plutôt que la commande Page.printToPDF, absente
  * d'une fenêtre en rendu hors écran ; mêmes réglages, en pouces.
  */
-async function imprimerPdf(fenetre, { paperWidth, paperHeight, marginTop, marginBottom, marginLeft, marginRight, landscape = false }) {
+async function imprimerPdf(fenetre, { paperWidth, paperHeight, marginTop, marginBottom, marginLeft, marginRight, landscape = false, scale = 1 }) {
   return fenetre.webContents.printToPDF({
     printBackground: true,
     displayHeaderFooter: false,
-    scale: 1,
+    scale,
     preferCSSPageSize: false,
     landscape,
     generateTaggedPDF: false,
@@ -214,27 +263,31 @@ async function imprimerPdf(fenetre, { paperWidth, paperHeight, marginTop, margin
   })
 }
 
-async function imprimer(fenetre, classe, options) {
-  await activerClasseExport(fenetre, classe)
-  return imprimerPdf(fenetre, options)
+/**
+ * Largeur de mise en page en px CSS : page moins marges (733 en portrait A4,
+ * 1062 en paysage), divisée par l'échelle d'impression.
+ */
+function largeurImprimable({ paperWidth, paperHeight, marginLeft, marginRight, landscape = false, scale = 1 }) {
+  return Math.floor(((landscape ? paperHeight : paperWidth) - marginLeft - marginRight) * PX_PAR_POUCE / scale)
 }
 
-/** Voir capturerTelephone dans export/export-dashboard.mjs. */
-async function imprimerTelephone(cdp, fenetre) {
-  const largeurUtile = LARGEUR_TELEPHONE - 2 * MARGE_TELEPHONE.cote
-  await activerClasseExport(fenetre, 'pdf-cacher-tableaux-larges')
-  await cdp.sendCommand('Emulation.setDeviceMetricsOverride', { width: largeurUtile, height: 900, deviceScaleFactor: 1, mobile: false })
+/**
+ * Fenêtre mise à la largeur imprimable, en média « print », avant
+ * d'imprimer : les graphiques se redessinent à la taille qu'ils auront sur
+ * la page. Sans cela, dessinés à 1440 px, certains débordaient de leur carte
+ * (courbe d'évolution du solde coupée au bord droit).
+ */
+async function imprimer(cdp, fenetre, classe, options) {
+  if (classe) await activerClasseExport(fenetre, classe)
+  // Média d'abord : la largeur changée en mode écran affichait un instant la
+  // barre latérale, et les graphiques gardaient cette largeur réduite.
   await cdp.sendCommand('Emulation.setEmulatedMedia', { media: 'print', features: MOINS_D_ANIMATIONS })
-  // Graphiques redimensionnés à la nouvelle largeur (ResizeObserver de Chart.js).
-  await deuxImages(fenetre, 150)
-  const hauteur = await executer(fenetre, 'Math.ceil(document.documentElement.scrollHeight)')
-  return imprimerPdf(fenetre, {
-    paperWidth: pouces.px(LARGEUR_TELEPHONE),
-    // +2 px : un arrondi de mise en page ne doit jamais créer une seconde page presque vide.
-    paperHeight: pouces.px(hauteur + MARGE_TELEPHONE.haut + MARGE_TELEPHONE.bas + 2),
-    marginTop: pouces.px(MARGE_TELEPHONE.haut),
-    marginBottom: pouces.px(MARGE_TELEPHONE.bas),
-    marginLeft: pouces.px(MARGE_TELEPHONE.cote),
-    marginRight: pouces.px(MARGE_TELEPHONE.cote)
+  await cdp.sendCommand('Emulation.setDeviceMetricsOverride', {
+    width: largeurImprimable(options), height: HAUTEUR, deviceScaleFactor: DENSITE_IMPRESSION, mobile: false
   })
+  // Redimensionnement de Chart.js (ResizeObserver, puis dessin à l'image suivante).
+  await deuxImages(fenetre)
+  await pause(DELAI_REDIMENSIONNEMENT_MS)
+  await deuxImages(fenetre)
+  return imprimerPdf(fenetre, options)
 }

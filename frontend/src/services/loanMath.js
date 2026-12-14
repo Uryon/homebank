@@ -46,6 +46,16 @@ export function totalMonthly(loan) {
   return (loan.monthlyPayment || 0) + (loan.monthlyInsurance || 0)
 }
 
+/** Prêt en cours : capital encore dû (un prêt remboursé reste enregistré, à 0). */
+export function isOngoingLoan(loan) {
+  return Number(loan?.currentRemainingBalance) > 0
+}
+
+/** Prêt affiché à l'ouverture : le premier encore en cours, sinon le premier tout court. */
+export function defaultLoan(loans) {
+  return loans.find(isOngoingLoan) ?? loans[0] ?? null
+}
+
 /** Capital déjà remboursé = ce qui vous appartient réellement dans le bien financé. */
 export function ownedAmount(loan) {
   return (loan.principal || 0) - (loan.currentRemainingBalance || 0)

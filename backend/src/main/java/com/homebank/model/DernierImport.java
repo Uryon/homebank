@@ -14,7 +14,7 @@ import java.time.LocalDateTime;
  * memorise la date/heure du dernier import de fichier (CSV/QIF) reussi, tous
  * comptes confondus. Pas d'historique complet : seule la date la plus
  * recente est utile, affichee dans l'export PDF du tableau de bord (voir
- * ServiceExport) a la place de la date de generation du PDF.
+ * ServiceDernierImport).
  */
 @Entity
 @Table(name = "dernier_import")

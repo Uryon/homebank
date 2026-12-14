@@ -1,8 +1,8 @@
-// Annotation des PDF partagée avec export/export-dashboard.mjs (voir export/annotation-pdf.mjs).
+// Annotation des PDF du tableau de bord (voir src/annotationPdf.js).
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib/dist/pdf-lib.esm.min.js'
-import { annoter, datesExport } from '../../export/annotation-pdf.mjs'
+import { annoter, datesExport } from '../src/annotationPdf.js'
 
 test('dates : dernier import absent ou en heure locale', () => {
   const maintenant = new Date(2026, 11, 5, 22, 41)

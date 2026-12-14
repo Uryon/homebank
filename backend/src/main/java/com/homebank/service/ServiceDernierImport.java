@@ -8,10 +8,10 @@ import java.time.LocalDateTime;
 
 /**
  * Memorise la date du dernier import de fichier reussi (voir ServiceImport),
- * consultee par ServiceExport pour l'afficher dans l'export PDF du tableau
- * de bord a la place de la date de generation du PDF — plus utile pour juger
- * de la fraicheur des donnees, puisque l'export peut etre regenere (bouton
- * manuel, ou automatiquement) sans qu'un nouveau fichier ait ete importe.
+ * affichee en tete de l'export PDF du tableau de bord (application de bureau,
+ * desktop/src/exportPdf.js, via GET /api/import/last) : plus utile que la date
+ * de generation pour juger de la fraicheur des donnees, puisque l'export est
+ * regenere automatiquement sans qu'un nouveau fichier ait ete importe.
  */
 @Service
 public class ServiceDernierImport {

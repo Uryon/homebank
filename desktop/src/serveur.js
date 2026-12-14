@@ -2,17 +2,15 @@
  * Serveur Spring Boot de l'application de bureau : démarrage, attente de sa
  * première réponse, arrêt.
  *
- * Il démarre en ~1,5 s au lieu de ~2,6 s avec le lanceur HomeBank.vbs (mesuré
- * sur la base de test) grâce à trois réglages préparés par
- * scripts/construire.mjs :
+ * Il démarre en ~1,5 s (mesuré sur la base de test) grâce à trois réglages
+ * préparés par scripts/construire.mjs :
  * - contexte Spring précalculé à la compilation (Spring AOT, -Dspring.aot.enabled) ;
  * - cache AOT de Java 25 (-XX:AOTCache) : classes déjà chargées et liées,
  *   profils d'exécution, issus d'un démarrage d'entraînement ;
- * - compilateur rapide seul (-XX:TieredStopAtLevel=1), comme le lanceur.
- * Les dépôts sont créés au démarrage, sans le chargement à la demande du
- * lanceur (voir config.PreparationDepots) : avec le contexte précalculé, il ne
- * fait plus gagner de temps (1,68 s sans, 1,78 s avec, mesuré) et chaque page
- * trouve ses dépôts prêts.
+ * - compilateur rapide seul (-XX:TieredStopAtLevel=1).
+ * Les dépôts sont créés au démarrage, pas à la demande : avec le contexte
+ * précalculé, le chargement à la demande ne fait plus gagner de temps (1,68 s
+ * sans, 1,78 s avec, mesuré) et chaque page trouve ses dépôts prêts.
  */
 import { spawn, execFile } from 'node:child_process'
 import { existsSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -43,12 +41,9 @@ export function argumentsServeur(config, { cacheAot } = {}) {
     `--server.port=${config.port}`,
     ...(config.demo ? ['--spring.profiles.active=test'] : []),
     `--homebank.interface.dossier=${config.dossierInterface}`,
-    // Chemins absolus : le PDF et les sauvegardes restent dans le dossier
-    // synchronisé du projet, quel que soit le dossier de l'application.
-    `--export.dossier-sortie=${config.dossierSortie}`,
-    // Export par le serveur (Node + Playwright), resté possible hors de
-    // l'application : il capture alors l'interface servie par ce serveur.
-    `--export.url-tableau-de-bord=http://127.0.0.1:${config.port}/`
+    // Chemin absolu (voir configuration.js) : le PDF et les sauvegardes vont
+    // dans le dossier choisi, quel que soit le dossier de l'application.
+    `--export.dossier-sortie=${config.dossierSortie}`
   ]
 }
 

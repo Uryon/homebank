@@ -371,24 +371,4 @@ onBeforeUnmount(() => chart?.destroy())
   .scope-option { position: relative; }
   .scope-option::after { content: ''; position: absolute; inset: -5px 0; }
 }
-
-@media print {
-  /* Même marge que les autres cartes compactes du PDF. */
-  .where-money-card { padding: 16px; }
-  /* Seule l'option affichée reste, sans cadre de bouton. */
-  .scope-option:not(.active) { display: none; }
-  .scope-toggle {
-    border: none;
-    background: none;
-  }
-  /* La carte tient sur une page : hauteur plafonnée, et pas d'en-tête figé
-     (artefact d'impression qui tronquait le « C » de « Catégorie »). */
-  .where-table-wrap {
-    max-height: 460px;
-    overflow: hidden;
-  }
-  .where-table th {
-    position: static;
-  }
-}
 </style>

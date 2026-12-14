@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { annualRateError, monthlyPaymentFor } from './loanMath'
+import { annualRateError, defaultLoan, isOngoingLoan, monthlyPaymentFor } from './loanMath'
 
 describe('monthlyPaymentFor', () => {
   it('calcule la mensualité d\'un prêt à taux fixe', () => {
@@ -27,5 +27,27 @@ describe('annualRateError', () => {
     expect(annualRateError(-1)).toBe('Le taux ne peut pas être négatif.')
     expect(annualRateError(0)).toBe('')
     expect(annualRateError(3.25)).toBe('')
+  })
+})
+
+describe('isOngoingLoan', () => {
+  it('distingue un prêt en cours d\'un prêt remboursé', () => {
+    expect(isOngoingLoan({ currentRemainingBalance: 1200.5 })).toBe(true)
+    expect(isOngoingLoan({ currentRemainingBalance: 0 })).toBe(false)
+    expect(isOngoingLoan({})).toBe(false)
+  })
+})
+
+describe('defaultLoan', () => {
+  const termine = { id: 1, currentRemainingBalance: 0 }
+  const enCours = { id: 2, currentRemainingBalance: 5000 }
+
+  it('choisit le premier prêt encore en cours', () => {
+    expect(defaultLoan([termine, enCours])).toBe(enCours)
+  })
+
+  it('à défaut, le premier prêt ; aucun sans prêt', () => {
+    expect(defaultLoan([termine])).toBe(termine)
+    expect(defaultLoan([])).toBeNull()
   })
 })

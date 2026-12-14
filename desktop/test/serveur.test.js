@@ -14,11 +14,23 @@ function ressources(configuration) {
 }
 
 test('vraie application : port dédié, PDF et journaux dans le dossier du projet', () => {
-  const config = lireConfiguration(ressources({ racine: 'G:\\projet' }))
+  const config = lireConfiguration(ressources({ racine: 'G:\\projet' }), {})
   assert.equal(config.demo, false)
   assert.equal(config.port, PORT_SERVEUR)
   assert.equal(config.dossierSortie, path.join('G:\\projet', 'export', 'sortie'))
   assert.equal(config.dossierJournaux, path.join('G:\\projet', 'logs'))
+})
+
+test('vraie application : PDF et sauvegardes dans le dossier de EXPORT_DOSSIER_SORTIE', () => {
+  const config = lireConfiguration(ressources({ racine: 'G:\\projet' }), { EXPORT_DOSSIER_SORTIE: 'G:\\Finances\\HomeBank' })
+  assert.equal(config.dossierSortie, 'G:\\Finances\\HomeBank')
+  assert.ok(argumentsServeur(config).includes('--export.dossier-sortie=G:\\Finances\\HomeBank'))
+  assert.equal(config.dossierJournaux, path.join('G:\\projet', 'logs'))
+})
+
+test('démonstration : jamais le dossier de EXPORT_DOSSIER_SORTIE', () => {
+  const config = lireConfiguration(ressources({ racine: 'G:\\projet', demo: { port: 18090, dossierSortie: 'D:\\s', dossierJournaux: 'D:\\l' } }), { EXPORT_DOSSIER_SORTIE: 'G:\\Finances' })
+  assert.equal(config.dossierSortie, 'D:\\s')
 })
 
 test('démonstration : port, sortie et journaux à part', () => {
@@ -31,7 +43,7 @@ test('démonstration : port, sortie et journaux à part', () => {
 
 test('arguments du serveur : contexte précalculé, interface, sortie, sans profil test', () => {
   const dossier = ressources({ racine: 'G:\\projet' })
-  const args = argumentsServeur(lireConfiguration(dossier))
+  const args = argumentsServeur(lireConfiguration(dossier, {}))
   assert.ok(args.includes('-Dspring.aot.enabled=true'))
   assert.ok(args.includes(`--server.port=${PORT_SERVEUR}`))
   assert.ok(args.includes(`--homebank.interface.dossier=${path.join(dossier, 'interface')}`))

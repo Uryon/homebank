@@ -89,7 +89,7 @@ describe('analysisGroup', () => {
     expect(groups[0].children.map(c => c.name)).toEqual(['Sport'])
   })
 
-  it("cumule le total de l'annee precedente et garde une ligne active seulement l'an dernier", () => {
+  it("cumule le total de l'annee precedente et masque une ligne active seulement l'an dernier", () => {
     const groups = analysisGroup([
       { categoryId: 2, parentId: 1, parentName: 'Loisirs', name: 'Sport', values: { '2026-01-01': 0 }, previousTotal: 420 },
       { categoryId: 3, parentId: 1, parentName: 'Loisirs', name: 'Cinema', values: { '2026-01-01': 30 }, previousTotal: 10 },
@@ -97,7 +97,14 @@ describe('analysisGroup', () => {
     ], MONTHS)
     expect(groups).toHaveLength(1)
     expect(groups[0]).toMatchObject({ total: 30, previousTotal: 430 })
-    expect(groups[0].children.map(c => c.name)).toEqual(['Cinema', 'Sport'])
+    expect(groups[0].children.map(c => c.name)).toEqual(['Cinema'])
+  })
+
+  it("masque un groupe actif seulement l'an dernier", () => {
+    const groups = analysisGroup([
+      { categoryId: 5, parentId: null, name: 'Ancien', values: { '2026-01-01': 0 }, previousTotal: 300 }
+    ], MONTHS)
+    expect(groups).toEqual([])
   })
 
   it('marque le groupe des transactions non categorisees', () => {

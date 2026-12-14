@@ -1,7 +1,7 @@
 /**
- * Google Drive pour ordinateur envoie export/sortie (PDF du tableau de bord,
- * sauvegardes) sur Drive, seulement quand il tourne : l'application le
- * démarre s'il est fermé, comme le faisait HomeBank.vbs. Jamais bloquant.
+ * Google Drive pour ordinateur envoie le dossier de sortie (PDF du tableau de
+ * bord, sauvegardes, voir configuration.js) sur Drive, seulement quand il
+ * tourne : l'application le démarre s'il est fermé. Jamais bloquant.
  */
 import { execFile, spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
@@ -27,7 +27,7 @@ export async function assurerGoogleDrive(journal) {
   if (processus.includes('GoogleDriveFS.exe')) return
   const commande = await commandeGoogleDrive()
   if (!commande) {
-    journal.ecrire('Google Drive pour ordinateur introuvable : export\\sortie ne sera pas synchronisé.')
+    journal.ecrire('Google Drive pour ordinateur introuvable : le dossier de sortie ne sera pas synchronisé.')
     return
   }
   journal.ecrire(`Google Drive ne tournait pas : démarrage (${commande}).`)

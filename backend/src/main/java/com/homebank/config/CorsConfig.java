@@ -13,14 +13,12 @@ public class CorsConfig {
         return new WebMvcConfigurer() {
             @Override
             public void addCorsMappings(CorsRegistry registry) {
-                // Les deux origines sont necessaires : "localhost" pour un acces
-                // manuel classique au serveur de dev Vite, et "127.0.0.1" pour
-                // l'appli lancee via HomeBank.vbs, qui ouvre volontairement
-                // Edge sur cette adresse (vite.config.js n'ecoute d'ailleurs
-                // que sur 127.0.0.1, voir son commentaire) -- sans cette
-                // deuxieme origine, Spring rejette tous les appels /api/**
-                // en 403 ("Invalid CORS request") pour l'appli lancee par le
-                // raccourci.
+                // Serveur de dev Vite (IntelliJ « Front »), sous ses deux noms :
+                // il n'ecoute que sur 127.0.0.1 (voir vite.config.mjs), et
+                // "localhost" reste l'adresse tapee a la main. Toute autre
+                // origine recoit un 403 ("Invalid CORS request"). L'application
+                // de bureau relaie ses appels sans en-tete Origin (voir
+                // desktop/src/protocole.js).
                 registry.addMapping("/api/**")
                         .allowedOrigins("http://localhost:5173", "http://127.0.0.1:5173")
                         .allowedMethods("GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS")

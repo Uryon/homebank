@@ -1,8 +1,5 @@
-// Annotation des PDF du tableau de bord, partagee par les deux exports :
-// export-dashboard.mjs (Playwright, serveur de developpement) et
-// l'application de bureau (desktop/src/exportPdf.js, copie de ce fichier dans
-// ses ressources). pdf-lib est passe en parametre : ce fichier est charge
-// depuis deux emplacements qui n'ont pas les memes node_modules.
+// Annotation des PDF du tableau de bord (voir exportPdf.js). pdf-lib est passe
+// en parametre : exportPdf.js en charge la version ESM d'un seul fichier.
 
 /** Dates affichees dans le PDF : generation (maintenant) et dernier import de fichier (ISO local, ou vide). */
 export function datesExport(dateDernierImportIso, maintenant = new Date()) {
@@ -40,10 +37,10 @@ export async function annoter(documentPdf, { StandardFonts, rgb }, { dateDernier
       p.drawText(texteEntete, { x: 24, y: height - 16, size: taille, font: police, color: rgb(0.55, 0.55, 0.55) })
     }
 
-    // Page unique (PDF telephone) : pas de numero de page.
+    // Document d'une seule page : pas de numero de page.
     const textePied = nombreTotalPages > 1
-      ? `Genere le ${dateGeneration} — page ${i + 1}/${nombreTotalPages}`
-      : `Genere le ${dateGeneration}`
+      ? `Généré le ${dateGeneration} — page ${i + 1}/${nombreTotalPages}`
+      : `Généré le ${dateGeneration}`
     p.drawText(textePied, {
       x: Math.max(24, width - police.widthOfTextAtSize(textePied, taille) - 24),
       y: 18,

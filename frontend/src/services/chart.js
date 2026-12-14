@@ -34,7 +34,7 @@ Chart.register(
  * Pas d'animation des graphiques quand le système demande moins d'animations
  * (accessibilité, comme les règles CSS prefers-reduced-motion de l'appli),
  * Chart.js ne le faisant pas de lui-même. L'export PDF s'en sert aussi
- * (voir export/export-dashboard.mjs) : graphiques dessinés d'un coup, au lieu
+ * (voir desktop/src/exportPdf.js) : graphiques dessinés d'un coup, au lieu
  * d'attendre la fin d'une animation avant la capture.
  */
 if (globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {

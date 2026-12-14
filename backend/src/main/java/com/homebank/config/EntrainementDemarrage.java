@@ -22,13 +22,12 @@ import java.time.ZoneId;
 import java.util.List;
 
 /**
- * Demarrage d'entrainement de l'archive CDS (voir PrepareFastStart dans
- * HomeBank.vbs), active par homebank.entrainement-demarrage=true : une fois le
- * serveur demarre, lit les memes donnees qu'une ouverture de l'appli, puis
- * s'arrete. Les classes du serveur web, des requetes et de la serialisation
- * entrent ainsi dans l'archive, en plus de celles du contexte Spring.
- * Uniquement des lectures. Sert aussi a preparer le cache AOT de
- * l'application de bureau (voir desktop/scripts/construire.mjs).
+ * Demarrage d'entrainement du cache AOT de Java de l'application de bureau
+ * (voir desktop/scripts/construire.mjs), active par
+ * homebank.entrainement-demarrage=true : une fois le serveur demarre, lit les
+ * memes donnees qu'une ouverture de l'appli, puis s'arrete. Les classes du
+ * serveur web, des requetes et de la serialisation entrent ainsi dans le
+ * cache, en plus de celles du contexte Spring. Uniquement des lectures.
  * <p>
  * Reglage lu au demarrage, et non par une condition sur le bean : le contexte
  * precalcule de l'application de bureau (Spring AOT) figerait la condition a
@@ -87,7 +86,7 @@ public class EntrainementDemarrage implements ApplicationRunner {
         System.exit(SpringApplication.exit(context, () -> 0));
     }
 
-    /** Un echec n'empeche pas de produire l'archive : elle contiendra seulement moins de classes. */
+    /** Un echec n'empeche pas de produire le cache : il contiendra seulement moins de classes. */
     private static void lire(int port, String adresse) {
         try {
             HttpURLConnection connection = (HttpURLConnection) URI.create("http://127.0.0.1:" + port + adresse)

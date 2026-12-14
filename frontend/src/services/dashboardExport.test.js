@@ -11,21 +11,24 @@ describe('exportDashboardAfterReconciliation', () => {
   })
 
   it('ne fait qu\'avertir en cas d\'échec : le rapprochement reste enregistré', async () => {
-    await expect(exportDashboardAfterReconciliation(() => Promise.reject(new Error('Node introuvable')))).resolves.not.toThrow()
+    await expect(exportDashboardAfterReconciliation(() => Promise.reject(new Error('Fenêtre d\'export fermée')))).resolves.not.toThrow()
     expect(notify).toHaveBeenLastCalledWith(expect.stringContaining('Rapprochement enregistré'), 'warning', 8000)
+  })
+
+  it('ne fait rien sans export possible (navigateur)', async () => {
+    notify.mockClear()
+    await exportDashboardAfterReconciliation(null)
+    expect(notify).not.toHaveBeenCalled()
   })
 })
 
 describe('dashboardExporter', () => {
-  const api = { dashboardPdf: vi.fn(() => Promise.resolve('serveur')) }
-
   it("passe par l'application de bureau quand l'interface y tourne", async () => {
     const desktop = { exporterTableauDeBord: vi.fn(() => Promise.resolve(['a.pdf'])) }
-    await expect(dashboardExporter(desktop, api)()).resolves.toEqual(['a.pdf'])
-    expect(api.dashboardPdf).not.toHaveBeenCalled()
+    await expect(dashboardExporter(desktop)()).resolves.toEqual(['a.pdf'])
   })
 
-  it('passe par le serveur dans un navigateur', async () => {
-    await expect(dashboardExporter(undefined, api)()).resolves.toBe('serveur')
+  it("aucun export dans un navigateur", () => {
+    expect(dashboardExporter(undefined)).toBeNull()
   })
 })

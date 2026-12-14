@@ -587,23 +587,13 @@ loadDashboard()
   }
 }
 
-/* Page 1 de l'export : cartes de solde/revenus/dépenses/net, évolution du
-   solde, puis depenses/revenus periodiques a la suite si la place le permet
-   (demande explicite : plus de saut de page force vers la page 2 — chaque
-   carte garde juste son "avoid" habituel, voir .card dans style.css, pour ne
-   jamais etre coupee en deux si elle doit basculer sur la page suivante).
-   Le graphique "Epargne mensuelle" est exclu de l'export (demande
-   explicite) : masque uniquement a l'impression, il reste visible a l'ecran
-   — ca degage justement la place qui permet aux periodiques de remonter en
-   page 1. .top-row-grid (epargne + periodiques cote a cote a l'ecran, voir
-   plus haut) repasse en bloc simple : .periodic-grid retrouve sa pleine
-   largeur juste apres, dans le flux normal. */
+/* Export PDF : ni l'épargne mensuelle, ni les revenus et dépenses
+   périodiques, ni « Où va mon argent ? » (demande explicite), visibles
+   seulement à l'écran. Page 1 : soldes, comptes et évolution du solde ;
+   viennent ensuite les tableaux de 12 mois (voir desktop/src/exportPdf.js). */
 @media print {
-  .top-row-grid {
-    display: block;
-    margin-bottom: 0;
-  }
-  .savings-card {
+  .top-row-grid,
+  .where-money-card {
     display: none;
   }
 }

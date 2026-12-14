@@ -5,7 +5,7 @@ import { computed, ref, watch } from 'vue'
  * forcent, « system » suit le réglage clair/sombre du système d'exploitation.
  * Appliquée via l'attribut data-theme sur <html> (absent = suivre le système,
  * voir les variables de couleur de style.css). Un petit script dans
- * index.html (et public/demarrage.html) applique la même préférence avant le
+ * index.html applique la même préférence avant le
  * premier affichage, pour éviter un flash de l'autre thème au chargement.
  */
 export const THEME_STORAGE_KEY = 'homebank-theme'

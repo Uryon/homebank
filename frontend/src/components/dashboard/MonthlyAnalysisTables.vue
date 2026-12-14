@@ -114,7 +114,7 @@
           <tr class="total-row" :class="section.flow + '-total-row'">
             <td class="category-sticky"><strong>{{ section.total.name }}</strong></td>
             <td v-for="month in analysis.months" :key="month.key" class="num"
-                :class="{ 'forecast-cell': month.forecast }"
+                :class="{ 'forecast-cell': month.forecast, 'zero-value': !Number(section.total.values[month.key]) }"
                 v-bind="monthCell(month, section.flow, NO_FILTER, section.totalLabel)">
               <strong>{{ formatAmount(section.total.values[month.key]) }}</strong>
             </td>
@@ -690,6 +690,15 @@ function previousCell(previous, flow, filters, name) {
   /* 10 px depuis la colonne « Évol. » : le tableau des dépenses dépassait sinon (mesuré). */
   .monthly-analysis-table {
     width: 100%;
+    font-size: 10px;
+  }
+  /* Mois sans montant : un tiret au lieu de « 0,00 € », les montants réels
+     ressortent d'un coup d'œil (l'écran garde « 0,00 € » atténué). */
+  .monthly-analysis-table .num.zero-value {
+    font-size: 0;
+  }
+  .monthly-analysis-table .num.zero-value::after {
+    content: '–';
     font-size: 10px;
   }
   .monthly-analysis-table .num,

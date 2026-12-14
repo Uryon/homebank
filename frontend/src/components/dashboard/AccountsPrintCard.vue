@@ -110,12 +110,4 @@ const countLabel = computed(() => accountCountLabel(rows.value.length))
     white-space: nowrap;
   }
 }
-
-/* PDF au format téléphone (page étroite, voir export/export-dashboard.mjs) :
-   une colonne de comptes, sinon leurs noms seraient réduits à une lettre. */
-@media print and (max-width: 600px) {
-  .accounts-print-list {
-    column-count: 1;
-  }
-}
 </style>
