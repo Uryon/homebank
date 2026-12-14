@@ -148,10 +148,14 @@ function setFlow(newFlow) {
   form.value.amount = signedForFlow(form.value.amount, newFlow)
 }
 
+// Synchrone : Entrée dans le champ Montant le valide (AmountInput) puis
+// enregistre la fenêtre (v-dialog) dans le même événement clavier ; un watch
+// différé au rendu suivant laisserait partir une dépense sans son signe,
+// enregistrée comme un revenu.
 watch(() => form.value.amount, (amount) => {
   if (amount < 0) flow.value = 'EXPENSE'
   else if (amount > 0 && flow.value === 'EXPENSE') form.value.amount = -amount
-})
+}, { flush: 'sync' })
 
 /**
  * Catégorie par défaut du tiers : choisir ou changer le tiers remplit la

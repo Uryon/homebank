@@ -1,7 +1,6 @@
 // @vitest-environment happy-dom
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
-import DONNEES from '../../demo-web/donnees-demo.json?raw'
-import { rendu } from '../test/dom'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { attendre, monterAppliDemo, texte, titre } from '../test/appliDemo'
 
 /**
  * Parcours de toutes les pages de l'application entière (menu, routeur,
@@ -9,52 +8,15 @@ import { rendu } from '../test/dom'
  * fictives (demo-web/donnees-demo.json) : chaque page doit s'afficher avec
  * son contenu, sans erreur ni avertissement de Vue.
  */
-let app
-let router
-let hote
-const erreurs = []
-
-/** Attend qu'une condition sur le DOM soit vraie (chargement des données, page à la demande). */
-const attendre = verification => vi.waitFor(verification, { timeout: 4000, interval: 20 })
-const titre = () => document.querySelector('main h1')?.textContent.trim()
-const texte = selecteur => document.querySelector(selecteur)?.textContent.replace(/\s+/g, ' ') ?? ''
+let appli
+let ouvrir
 
 beforeAll(async () => {
-  vi.stubEnv('MODE', 'demo-web')
-  vi.stubGlobal('fetch', vi.fn(async () => new Response(DONNEES, { status: 200 })))
-  // Graphiques : pas de canvas dans le DOM simulé, Chart.js renonce sans planter.
-  vi.spyOn(console, 'error').mockImplementation((...args) => {
-    if (!String(args[0]).includes("Failed to create chart")) erreurs.push(args.join(' '))
-  })
-  vi.spyOn(console, 'warn').mockImplementation((...args) => erreurs.push(args.join(' ')))
-
-  const { createApp } = await import('vue')
-  const { default: App } = await import('../App.vue')
-  router = (await import('../router')).default
-  const { vDialog } = await import('../directives/dialog')
-  const { vGridNav } = await import('../directives/gridNav')
-  const { vRowNav } = await import('../directives/rowNav')
-  hote = document.createElement('div')
-  document.body.append(hote)
-  app = createApp(App).use(router).directive('dialog', vDialog).directive('grid-nav', vGridNav).directive('row-nav', vRowNav)
-  await router.push('/')
-  app.mount(hote)
+  appli = await monterAppliDemo()
+  ouvrir = appli.ouvrir
 })
 
-afterAll(() => {
-  app?.unmount()
-  hote?.remove()
-  vi.unstubAllEnvs()
-  vi.unstubAllGlobals()
-  vi.restoreAllMocks()
-})
-
-/** Ouvre une page comme depuis le menu, puis attend son titre. */
-async function ouvrir(chemin, titreAttendu) {
-  await router.push(chemin)
-  await attendre(() => expect(titre()).toBe(titreAttendu))
-  await rendu()
-}
+afterAll(() => appli?.demonter())
 
 describe('toutes les pages, sur les données de la démo', () => {
   it('tableau de bord : soldes et analyse mensuelle', async () => {
@@ -128,6 +90,6 @@ describe('toutes les pages, sur les données de la démo', () => {
   })
 
   it('aucune erreur ni avertissement pendant le parcours', () => {
-    expect(erreurs).toEqual([])
+    expect(appli.erreurs).toEqual([])
   })
 })
