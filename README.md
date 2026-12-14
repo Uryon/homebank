@@ -192,6 +192,13 @@ sauvegarde n'y sont pas disponibles.
 3. Construire : `npm run build:demo-web` (résultat dans `frontend/dist-demo-web/`,
    à héberger tel quel comme site statique).
 
+Les calculs de la démo (`frontend/src/demo/rapportsDemo.js`) reprennent les
+règles du backend : après une modification de ces règles côté Java,
+`npm run verifier:demo-web` dans `frontend/` les compare au vrai serveur. Le
+script démarre lui-même un serveur jetable en profil test (jar construit par
+`mvn package -DskipTests`), compare soldes, rapports de chaque mois et détail
+des cases avant et après une série de modifications, et échoue au moindre écart.
+
 ## Application de bureau (`desktop/`, raccourci « HomeBank » du menu Démarrer)
 
 La façon de lancer HomeBank au quotidien : une vraie application Windows (Electron), avec sa propre

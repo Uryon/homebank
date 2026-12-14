@@ -6,6 +6,7 @@
     "dev": "vite",
     "build": "vite build",
     "build:demo-web": "vite build --mode demo-web",
+    "verifier:demo-web": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/verifier-demo-web.mjs",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
     "lint": "eslint ."
