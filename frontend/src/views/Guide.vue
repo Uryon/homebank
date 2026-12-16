@@ -116,7 +116,8 @@ const TIPS = [
   { keys: 'N', text: 'Saisir une nouvelle transaction, depuis n\'importe quelle page.' },
   { keys: 'Ctrl Z', text: 'Annuler la dernière action (création, suppression, import, rapprochement…).' },
   { keys: '?', text: 'Afficher tous les raccourcis clavier.' },
-  { keys: '21000-500', text: 'Dans un champ de montant, tapez un calcul : il est appliqué en validant.' }
+  { keys: '21000-500', text: 'Dans un champ de montant, tapez un calcul : il est appliqué en validant.' },
+  { keys: '+20', text: 'En modifiant une ligne, un montant tapé sans signe garde le sens de l\'opération (une dépense reste une dépense) ; tapez + ou - devant pour le changer.' }
 ]
 </script>
 

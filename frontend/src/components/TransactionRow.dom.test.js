@@ -156,6 +156,40 @@ describe('TransactionRow', () => {
       expect(document.getElementById('tx-edit-amount-error').textContent).toContain('Saisissez un montant.')
     })
 
+    it('un montant retapé sans signe garde le sens : une dépense reste une dépense', async () => {
+      contexte = await monterLigne()
+      await editer(contexte)
+
+      const montant = document.getElementById('tx-edit-amount')
+      await saisir(montant, '20')
+      touche(montant, 'Enter')
+
+      expect(contexte.onConfirmEdit).toHaveBeenCalledWith(expect.objectContaining({ amount: -20 }))
+    })
+
+    it('« + » tapé en tête change une dépense en revenu', async () => {
+      contexte = await monterLigne()
+      await editer(contexte)
+
+      const montant = document.getElementById('tx-edit-amount')
+      await saisir(montant, '+20')
+      touche(montant, 'Enter')
+
+      expect(contexte.onConfirmEdit).toHaveBeenCalledWith(expect.objectContaining({ amount: 20 }))
+    })
+
+    it('le champ affiche le montant signé, même quand la valeur ne change pas', async () => {
+      contexte = await monterLigne({ ...courses, amount: -20 })
+      await editer(contexte)
+
+      const montant = document.getElementById('tx-edit-amount')
+      await saisir(montant, '20')
+      montant.dispatchEvent(new Event('blur'))
+      await rendu()
+
+      expect(montant.value.startsWith('-')).toBe(true)
+    })
+
     it('choisir un tiers connu reprend sa catégorie par défaut', async () => {
       contexte = await monterLigne()
       await editer(contexte)

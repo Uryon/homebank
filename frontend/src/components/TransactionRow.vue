@@ -52,7 +52,14 @@
         <input v-model="editForm.memo" maxlength="255" aria-label="Mémo" placeholder="Note libre" />
       </td>
       <td class="num" colspan="2" @click.stop>
-        <AmountInput id="tx-edit-amount" v-model="editForm.amount" aria-label="Montant" v-bind="invalidAttrs('amount')" @input="clear('amount')" />
+        <AmountInput
+          id="tx-edit-amount"
+          v-model="editForm.amount"
+          :keep-sign-of="transaction.amount"
+          aria-label="Montant"
+          v-bind="invalidAttrs('amount')"
+          @input="clear('amount')"
+        />
         <FieldError id="tx-edit-amount-error" :message="errors.amount" />
       </td>
       <td v-if="showBalance"></td>

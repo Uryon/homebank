@@ -45,3 +45,17 @@ export function parseAmountExpression(text) {
   const total = terms.reduce((sum, term) => sum + Number(term), 0)
   return { value: Math.round(total * 100) / 100, valid: true }
 }
+
+/**
+ * Montant retapé dans une opération existante (ligne de la liste) : sans
+ * signe en tête, il garde le sens de l'opération (« 20 » sur une dépense
+ * donne -20) ; « + » ou « - » en tête impose le sens tapé. `typedText` :
+ * texte tel que saisi, `value` : sa valeur calculée (parseAmountExpression).
+ * Opération à 0 (ligne importée sans montant) : la valeur reste telle quelle.
+ */
+export function keepOriginalSign(value, typedText, originalAmount) {
+  if (!value || !originalAmount) return value
+  const firstChar = withoutDecoration(typedText).charAt(0)
+  if (firstChar === '+' || firstChar === '-') return value
+  return originalAmount < 0 ? -Math.abs(value) : Math.abs(value)
+}

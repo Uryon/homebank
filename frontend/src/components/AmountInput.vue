@@ -34,7 +34,7 @@
  * transaction qui se referme au moment meme de la confirmation).
  */
 import { ref, watch } from 'vue'
-import { parseAmountExpression } from '../services/amountText'
+import { keepOriginalSign, parseAmountExpression } from '../services/amountText'
 import { formatAmountForInput as formatForDisplay } from '../services/format'
 import { isOptionalNumber } from '../services/emitValidators'
 
@@ -42,7 +42,10 @@ const props = defineProps({
   modelValue: { type: Number, default: null },
   // Transmis tel quel au <input> interne, pour permettre a l'appelant
   // d'associer un <label for="..."> (accessibilite).
-  id: { type: String, default: null }
+  id: { type: String, default: null },
+  // Montant d'une opération existante dont on garde le sens : sans signe
+  // tapé en tête, « 20 » sur une dépense donne -20 (voir keepOriginalSign).
+  keepSignOf: { type: Number, default: null }
 })
 const emit = defineEmits({
   /** Montant arrondi au centime, null si le champ est vidé. */
@@ -61,12 +64,13 @@ watch(() => props.modelValue, (value) => {
 })
 
 function commit() {
-  const { value, valid } = parseAmountExpression(text.value)
-  if (!valid) {
+  const parsed = parseAmountExpression(text.value)
+  if (!parsed.valid) {
     // Saisie illisible : on revient au montant precedent.
     text.value = formatForDisplay(props.modelValue)
     return
   }
+  const value = keepOriginalSign(parsed.value, text.value, props.keepSignOf)
   if (value !== props.modelValue) emit('update:modelValue', value)
   text.value = formatForDisplay(value)
 }
