@@ -104,11 +104,14 @@
           type="button"
           class="btn secondary result-undo"
           :disabled="undoingImport"
-          title="Supprime les transactions créées par cet import (ex : mauvais compte choisi) ; le relevé pourra être réimporté"
           @click="undoImport"
         >
           {{ undoingImport ? 'Annulation…' : 'Annuler cet import' }}
         </button>
+        <InfoTip v-if="result.importedIds?.length" label="annuler cet import">
+          Supprime les transactions créées par cet import (par exemple si le mauvais compte était choisi) ;
+          le relevé pourra ensuite être réimporté.
+        </InfoTip>
       </div>
       <!-- Lignes du relevé non reprises car supprimées à la main lors d'un import
            précédent : à ressaisir si la suppression était une erreur. -->
@@ -153,6 +156,7 @@ import { alertApiError, refreshAfterSavedAction } from '../services/errors'
 import { VISIBLE_ERRORS_LIMIT, formatFileSize, importFileProblem, importOutcome, lastImportLabel, resultTileLabels } from '../services/importResult'
 import { importFormatLabel, readImportFormat } from '../services/importFormat'
 import Icon from '../components/Icon.vue'
+import InfoTip from '../components/InfoTip.vue'
 import BackupCard from '../components/BackupCard.vue'
 import Money from '../components/Money.vue'
 import { formatDate, pluralize } from '../services/format'

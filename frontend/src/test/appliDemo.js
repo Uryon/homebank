@@ -21,12 +21,14 @@ export const texte = selecteur => document.querySelector(selecteur)?.textContent
 /**
  * Monte l'application en mode demo-web. Les erreurs et avertissements de la
  * console sont collectés dans `erreurs` (sauf l'échec attendu de Chart.js :
- * pas de canvas dans le DOM simulé). Appeler `demonter` en fin de fichier.
+ * pas de canvas dans le DOM simulé). `donnees` : texte JSON au format de
+ * donnees-demo.json, pour partir d'autres données (une base vide…). Appeler
+ * `demonter` en fin de fichier.
  */
-export async function monterAppliDemo() {
+export async function monterAppliDemo({ donnees = DONNEES } = {}) {
   const erreurs = []
   vi.stubEnv('MODE', 'demo-web')
-  vi.stubGlobal('fetch', vi.fn(async () => new Response(DONNEES, { status: 200 })))
+  vi.stubGlobal('fetch', vi.fn(async () => new Response(donnees, { status: 200 })))
   vi.spyOn(console, 'error').mockImplementation((...args) => {
     if (!String(args[0]).includes('Failed to create chart')) erreurs.push(args.join(' '))
   })

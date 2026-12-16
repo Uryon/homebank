@@ -76,6 +76,8 @@
 .sidebar-search:hover { background: var(--sidebar-hover-bg); color: var(--sidebar-text-active); }
 .sidebar-search span { flex: 1; }
 .sidebar-search kbd {
+  /* « Ctrl K » sur une ligne, même quand la barre latérale défile (fenêtre basse). */
+  white-space: nowrap;
   padding: 1px 6px;
   border: 1px solid var(--sidebar-border);
   border-radius: 5px;
@@ -113,7 +115,11 @@
   font-size: 11px;
   color: var(--sidebar-text);
 }
-/* Mobile : pas de clavier physique, comme la recherche. */
+/* Lien « Comment ça marche » : même allure que le bouton des raccourcis. */
+.sidebar-guide { text-decoration: none; }
+.sidebar-guide.active { background: var(--sidebar-active-bg); color: var(--sidebar-text-active); }
+/* Mobile : pas de clavier physique, comme la recherche. La page « Comment ça
+   marche » reste accessible par la carte de démarrage du tableau de bord. */
 @media (max-width: 760px) {
   .sidebar-shortcuts { display: none; }
 }

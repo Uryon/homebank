@@ -6,21 +6,30 @@
         <div class="subtitle">Cliquez sur un tiers pour le modifier — catégorisation automatique à l'import</div>
       </div>
       <div class="header-actions">
-        <button
-          class="btn secondary"
-          :disabled="autoCategorizing"
-          title="Categorise chaque tiers sans categorie dont toutes les transactions deja categorisees s'accordent sur une seule, puis applique cette categorie aux transactions de ce tiers encore sans categorie. Ne modifie jamais une categorie deja choisie."
-          @click="runAutoCategorize"
-        >
-          {{ autoCategorizing ? 'Catégorisation…' : 'Catégoriser automatiquement' }}
-        </button>
+        <span class="label-with-help">
+          <button
+            class="btn secondary"
+            :disabled="autoCategorizing"
+            @click="runAutoCategorize"
+          >
+            {{ autoCategorizing ? 'Catégorisation…' : 'Catégoriser automatiquement' }}
+          </button>
+          <InfoTip label="catégoriser automatiquement">
+            Donne une catégorie à chaque tiers qui n'en a pas, quand toutes ses opérations déjà classées
+            sont dans la même catégorie, puis l'applique à ses opérations encore sans catégorie.
+            Une catégorie déjà choisie n'est jamais modifiée.
+          </InfoTip>
+        </span>
         <button class="btn" @click="openCreate"><Icon name="plus" size="sm" /> Nouveau tiers</button>
       </div>
     </div>
 
     <div class="toolbar">
       <div class="form-field">
-        <label for="payees-search" title="Nom, motif, catégorie ou montant. Séparez plusieurs critères par point-virgule pour tous les exiger à la fois (ET), ex : Bouygues;29,99. Entourez un critère de guillemets pour une correspondance exacte, ex : &quot;CAF&quot;">Recherche</label>
+        <span class="label-with-help">
+          <label for="payees-search">Recherche</label>
+          <InfoTip label="recherche">Tapez un nom, un motif, une catégorie ou un montant. Plusieurs critères séparés par <code>;</code> doivent tous correspondre (ex : <code>Bouygues;29,99</code>). Entre guillemets, le critère doit correspondre exactement au lieu de simplement être contenu (ex : <code>"CAF"</code>).</InfoTip>
+        </span>
         <input id="payees-search" v-model="searchQuery" class="toolbar-search" placeholder='Ex : Bouygues;29,99 ou "CAF"' />
       </div>
 
@@ -97,8 +106,21 @@
               />
             </th>
             <SortHeader :sort="sort" sort-key="name" label="Nom" @sort="toggleSort" />
-            <th title="Insensible aux majuscules. Tapez juste 'Carrefour' pour reconnaître tout libellé qui le contient.">Motif de reconnaissance</th>
-            <th class="num">Montant</th>
+            <th>
+              Motif de reconnaissance
+              <InfoTip label="motif de reconnaissance">
+                Le texte qui retrouve ce tiers dans le libellé bancaire, quelle que soit la casse :
+                <code>Carrefour</code> reconnaît « CB CARREFOUR MARKET 12/03 ». Utilisé à l'import
+                et pour reprendre la catégorie du tiers.
+              </InfoTip>
+            </th>
+            <th class="num">
+              Montant
+              <InfoTip label="montant associé">
+                Vide : le tiers est reconnu quel que soit le montant. Rempli : seulement pour ce montant
+                (utile pour distinguer deux abonnements chez le même opérateur).
+              </InfoTip>
+            </th>
             <SortHeader class="num" :sort="sort" sort-key="count" label="Transactions" title="Trier par nombre de transactions" @sort="toggleSort" />
             <SortHeader class="num" :sort="sort" sort-key="lastDate" label="Dernière" title="Trier par date de la dernière transaction" @sort="toggleSort" />
             <th>Catégorie associée</th>
@@ -270,6 +292,7 @@ import PayeeCreateModal from '../components/PayeeCreateModal.vue'
 import PayeeMergeModal from '../components/PayeeMergeModal.vue'
 import PayeeCleanupModal from '../components/PayeeCleanupModal.vue'
 import Icon from '../components/Icon.vue'
+import InfoTip from '../components/InfoTip.vue'
 import CategoryChip from '../components/CategoryChip.vue'
 import SortHeader from '../components/SortHeader.vue'
 import SkeletonRows from '../components/SkeletonRows.vue'

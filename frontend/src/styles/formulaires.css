@@ -154,3 +154,13 @@ table select,
         animation: none;
     }
 }
+
+/* Libellé (ou bouton) suivi de son aide « ? » (InfoTip.vue) sur la même ligne.
+   Marges négatives : le bouton d'aide (24 px) ne rend pas la ligne plus haute
+   qu'un libellé seul, les champs voisins restent alignés. */
+.label-with-help {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+}
+.label-with-help .info-tip { margin-block: -4px; }

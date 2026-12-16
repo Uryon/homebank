@@ -76,7 +76,13 @@
     </div>
 
     <div class="form-field search-field">
-      <label for="tx-search" title="Tiers, catégorie, mémo ou montant. Séparez plusieurs critères par point-virgule pour tous les exiger à la fois (ET), ex : Bouygues;29,99. Entre guillemets (&quot;CAF&quot;), le critère doit correspondre exactement au lieu de simplement le contenir. Ou &gt; / &lt; / = un montant seul.">Rechercher</label>
+      <span class="label-with-help">
+        <label for="tx-search">Rechercher</label>
+        <InfoTip label="recherche">
+          Tapez un tiers, une catégorie, un mémo ou un montant. Plusieurs critères séparés par <code>;</code> doivent tous correspondre (ex : <code>Bouygues;29,99</code>). Entre guillemets, le critère doit correspondre exactement au lieu de simplement être contenu (ex : <code>"CAF"</code>).
+          Un montant précédé de <code>&gt;</code>, <code>&lt;</code> ou <code>=</code> compare les montants (ex : <code>&gt; 100</code>, <code>&lt;= -20</code>).
+        </InfoTip>
+      </span>
       <input id="tx-search" v-model="searchQuery" placeholder="Tiers, catégorie, mémo, montant… ex : > 100" />
       <div v-if="foundCount !== null" class="text-hint">
         {{ pluralize(foundCount, 'transaction trouvée', 'transactions trouvées') }}
@@ -93,6 +99,7 @@
  * page mesure sa hauteur pour placer l'en-tête du tableau dessous).
  */
 import Icon from './Icon.vue'
+import InfoTip from './InfoTip.vue'
 import MonthYearFilter from './MonthYearFilter.vue'
 import { accountOptionLabel } from '../services/accounts'
 import { pluralize } from '../services/format'

@@ -77,6 +77,27 @@ describe('toutes les pages, sur les données de la démo', () => {
     expect(document.querySelector('main input[type="file"]')).not.toBeNull()
   })
 
+  it('comment ça marche : le parcours, le vocabulaire, des liens vers les pages', async () => {
+    await ouvrir('/guide', 'Comment ça marche')
+    expect(texte('main')).toContain('Rapprochement')
+    expect(texte('main')).toContain('Motif de reconnaissance')
+    const liens = [...document.querySelectorAll('main .guide-link')].map(a => a.getAttribute('href'))
+    expect(liens).toContain('/import')
+    expect(liens).toContain('/accounts')
+  })
+
+  it('tableau de bord sur des données complètes : pas de carte « Bien démarrer »', async () => {
+    await ouvrir('/', 'Tableau de bord')
+    expect(document.querySelector('.getting-started')).toBeNull()
+  })
+
+  it('bandeau de la démo : « Rapprocher un compte » ouvre le rapprochement', async () => {
+    const lien = [...document.querySelectorAll('.demo-web-try')].find(a => a.textContent.includes('Rapprocher'))
+    lien.click()
+    await attendre(() => expect(document.querySelector('dialog h2')?.textContent).toContain('Rapprocher « Compte courant »'))
+    document.querySelector('dialog').querySelector('button.secondary').click()
+  })
+
   it('adresse inconnue : page introuvable', async () => {
     await ouvrir('/nulle-part', 'Page introuvable')
   })

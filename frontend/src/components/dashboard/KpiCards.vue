@@ -14,7 +14,10 @@
     <div v-for="kpi in monthKpis" :key="kpi.key" class="card kpi">
       <div class="stat-label">
         {{ kpi.label }} ({{ monthInSentence }})
-        <span v-if="summary.forecast" class="forecast-badge" title="Mois pas encore terminé : montant prévisionnel (moyenne des mois précédents)">Prévu</span>
+        <span v-if="summary.forecast" class="forecast-badge">Prévu</span>
+        <InfoTip v-if="summary.forecast" label="montant prévu" class="screen-only">
+          Le mois n'est pas terminé : ce montant est une prévision, la moyenne des mois précédents.
+        </InfoTip>
       </div>
       <div class="stat-value amount" :class="monthKnown ? [kpi.tone, { 'forecast-cell': summary.forecast }] : null">
         <Money v-if="monthKnown" :value="kpi.value" />
@@ -46,6 +49,7 @@ import {
   yearAgoKpi,
   yearOverYearCoverage
 } from '../../services/dashboardAnalysis'
+import InfoTip from '../InfoTip.vue'
 import Money from '../Money.vue'
 import Sparkline from '../Sparkline.vue'
 

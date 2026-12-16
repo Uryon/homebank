@@ -16,19 +16,24 @@
         <Icon name="info" size="sm" />
       </button>
     </div>
-    <button
-      v-if="hasLoans"
-      type="button"
-      role="switch"
-      class="chart-mode-toggle"
-      :class="{ 'is-on': loansAddedToBalance }"
-      :aria-checked="loansAddedToBalance"
-      title="Activé : le capital déjà remboursé de vos prêts est ajouté au solde (une seule courbe). Désactivé : solde et capital des prêts en deux courbes."
-      @click="loansAddedToBalance = !loansAddedToBalance"
-    >
-      <span class="toggle-track"><span class="toggle-thumb"></span></span>
-      <span class="toggle-label">Additionner les prêts</span>
-    </button>
+    <!-- Interrupteur et son aide groupés, tout à droite de l'en-tête. -->
+    <span v-if="hasLoans" class="chart-mode">
+      <button
+        type="button"
+        role="switch"
+        class="chart-mode-toggle"
+        :class="{ 'is-on': loansAddedToBalance }"
+        :aria-checked="loansAddedToBalance"
+        @click="loansAddedToBalance = !loansAddedToBalance"
+      >
+        <span class="toggle-track"><span class="toggle-thumb"></span></span>
+        <span class="toggle-label">Inclure le capital remboursé</span>
+      </button>
+      <InfoTip label="inclure le capital remboursé" class="screen-only">
+        Activé : le capital déjà remboursé de vos prêts est ajouté au solde, en une seule courbe.
+        Désactivé : le solde et le capital des prêts sont deux courbes séparées.
+      </InfoTip>
+    </span>
     <span v-if="hasLoans" class="print-only chart-print-caption">
       {{ loansAddedToBalance ? 'Solde + capital déjà remboursé des prêts' : 'Solde et capital des prêts' }}
     </span>
@@ -62,6 +67,7 @@ import { areaGradient, axisOptions, CHART_FONT_FAMILY, readChartColors, tooltipO
 import { effectiveTheme } from '../../services/theme'
 import { formatAmount } from '../../services/format'
 import Icon from '../Icon.vue'
+import InfoTip from '../InfoTip.vue'
 import SectionToggle from './SectionToggle.vue'
 
 const props = defineProps({
@@ -208,6 +214,7 @@ onBeforeUnmount(() => chart?.destroy())
   margin-bottom: 16px;
 }
 .chart-header-title { display: inline-flex; align-items: center; gap: 6px; margin-bottom: 0; }
+.chart-mode { display: inline-flex; align-items: center; gap: 2px; margin-left: auto; }
 canvas { max-height: 310px; }
 
 /* Bouton ⓘ qui déplie l'explication du prévisionnel. */
@@ -272,7 +279,7 @@ canvas { max-height: 310px; }
 
 /* PDF : interrupteur et bouton d'aide remplacés par une légende fixe. */
 @media print {
-  .chart-mode-toggle,
+  .chart-mode,
   .chart-info-btn {
     display: none;
   }

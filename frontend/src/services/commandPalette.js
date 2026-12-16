@@ -21,7 +21,8 @@ export const PAGE_COMMANDS = [
   { id: 'page-categories', group: 'Pages', hint: 'Alt+4', label: 'Catégories', icon: 'categories', to: '/categories' },
   { id: 'page-payees', group: 'Pages', hint: 'Alt+5', label: 'Tiers', icon: 'payees', to: '/payees' },
   { id: 'page-loans', group: 'Pages', hint: 'Alt+6', label: 'Prêts', icon: 'loans', to: '/loans', keywords: 'emprunt credit' },
-  { id: 'page-import', group: 'Pages', hint: 'Alt+7', label: 'Importer un relevé', icon: 'import', to: '/import', keywords: 'csv qif banque' }
+  { id: 'page-import', group: 'Pages', hint: 'Alt+7', label: 'Importer un relevé', icon: 'import', to: '/import', keywords: 'csv qif banque' },
+  { id: 'page-guide', group: 'Pages', label: 'Comment ça marche', icon: 'help', to: '/guide', keywords: 'aide guide vocabulaire glossaire debuter' }
 ]
 
 export const ACTION_COMMANDS = [

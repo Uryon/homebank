@@ -145,7 +145,7 @@
 
 <script setup>
 import { notify, askConfirm } from '../services/feedback'
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, watch } from 'vue'
 import { useRouteActions } from '../services/routeActions'
 import { AccountsAPI, TransactionsAPI } from '../services/api'
 import { formatAmount } from '../services/format'
@@ -367,8 +367,29 @@ onMounted(() => {
   dataStore.ensureLoaded().catch(() => {})
 })
 
-// Actions lancées depuis la palette de commandes (Ctrl+K), voir services/routeActions.js.
-useRouteActions({ 'new-account': openCreate, transfer: openTransfer })
+/**
+ * Rapprochement du premier compte ouvert (comptes courants en tête), lancé
+ * par un lien (bandeau de la démo) : attend le chargement des comptes si la
+ * page vient de s'ouvrir.
+ */
+function openFirstReconciliation() {
+  const open = () => {
+    const first = sortAccountsForDisplay(activeAccounts(accounts.value))[0]
+    if (first) reconciling.value = first
+  }
+  if (accountsLoaded.value) {
+    open()
+    return
+  }
+  const stop = watch(accountsLoaded, loaded => {
+    if (!loaded) return
+    stop()
+    open()
+  })
+}
+
+// Actions lancées depuis la palette de commandes (Ctrl+K) ou un lien, voir services/routeActions.js.
+useRouteActions({ 'new-account': openCreate, transfer: openTransfer, reconcile: openFirstReconciliation })
 </script>
 
 

@@ -10,7 +10,10 @@
 
     <div class="toolbar">
       <div class="form-field">
-        <label for="categories-search" title="Séparez plusieurs critères par point-virgule pour tous les exiger à la fois (ET). Entourez un critère de guillemets pour une correspondance exacte, ex : &quot;CAF&quot;">Recherche</label>
+        <span class="label-with-help">
+          <label for="categories-search">Recherche</label>
+          <InfoTip label="recherche">Plusieurs critères séparés par <code>;</code> doivent tous correspondre (ex : <code>Bouygues;29,99</code>). Entre guillemets, le critère doit correspondre exactement au lieu de simplement être contenu (ex : <code>"CAF"</code>).</InfoTip>
+        </span>
         <input id="categories-search" v-model="searchQuery" class="toolbar-search" placeholder='Ex : Alimentation ou "CAF"' />
       </div>
 
@@ -205,6 +208,7 @@ import { useInlineRowEdit } from '../services/inlineRowEdit'
 import MergeModal from '../components/MergeModal.vue'
 import CategoryCreateModal from '../components/CategoryCreateModal.vue'
 import Icon from '../components/Icon.vue'
+import InfoTip from '../components/InfoTip.vue'
 import CategoryInlineEditor from '../components/CategoryInlineEditor.vue'
 import CategoryRowActions from '../components/CategoryRowActions.vue'
 import { useFieldErrors } from '../services/fieldErrors'

@@ -32,6 +32,8 @@
       <button class="btn secondary" type="button" @click="loadMonthlyReports">Réessayer</button>
     </div>
 
+    <GettingStartedCard v-if="showGettingStarted" :steps="gettingStarted" class="screen-only" @dismiss="hideGettingStarted" />
+
     <nav v-if="todoItems.length" class="todo-banner" aria-label="À traiter">
       <span class="todo-banner-title">À traiter</span>
       <RouterLink v-for="item in todoItems" :key="item.key" :to="item.to" class="todo-banner-item">
@@ -118,6 +120,8 @@ import SectionToggle from '../components/dashboard/SectionToggle.vue'
 import CellTransactionsPopover from '../components/CellTransactionsPopover.vue'
 import Icon from '../components/Icon.vue'
 import KpiCards from '../components/dashboard/KpiCards.vue'
+import GettingStartedCard from '../components/dashboard/GettingStartedCard.vue'
+import { dismissGettingStarted, gettingStartedSteps, isGettingStartedDismissed } from '../services/gettingStarted'
 import AccountsPrintCard from '../components/dashboard/AccountsPrintCard.vue'
 import ForecastChart from '../components/dashboard/ForecastChart.vue'
 import SavingsChart from '../components/dashboard/SavingsChart.vue'
@@ -219,6 +223,28 @@ const periodicStatus = ref('loading')
 // --- Chiffres clés (KpiCards.vue) et liste des comptes du PDF (AccountsPrintCard.vue) ---
 // Comptes et soldes lus dans le cache partagé (même source que la barre latérale).
 const accounts = computed(() => dataStore.state.accounts)
+
+/*
+ * Carte « Bien démarrer » : seulement une fois comptes et transactions
+ * chargés (sinon elle apparaîtrait un instant à chaque ouverture), tant
+ * qu'une étape reste à faire et que l'utilisateur ne l'a pas masquée.
+ */
+const gettingStartedHidden = ref(isGettingStartedDismissed())
+const gettingStarted = computed(() => gettingStartedSteps({
+  accountCount: dataStore.state.accounts.length,
+  transactionCount: dataStore.state.transactions.length,
+  uncategorizedCount: todoItems.value.find(item => item.key === 'uncategorized')?.count ?? 0
+}))
+const showGettingStarted = computed(() =>
+  !gettingStartedHidden.value
+  && dataStore.state.loaded.accounts
+  && dataStore.state.loaded.transactions
+  && gettingStarted.value.some(step => !step.done)
+)
+function hideGettingStarted() {
+  dismissGettingStarted()
+  gettingStartedHidden.value = true
+}
 const balances = computed(() => dataStore.state.balances)
 const totalBalance = computed(() => computeNetWorth(accounts.value, balances.value))
 /** Soldes lus au moins une fois : sinon « — » plutôt qu'un solde de 0,00 € pris pour réel (serveur injoignable). */

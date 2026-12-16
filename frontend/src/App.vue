@@ -53,6 +53,15 @@
         </button>
       </div>
       <ThemeSwitcher class="sidebar-theme" />
+      <RouterLink
+        to="/guide"
+        class="sidebar-shortcuts sidebar-guide"
+        :class="{ active: route.path === '/guide' }"
+        :aria-current="route.path === '/guide' ? 'page' : undefined"
+      >
+        <Icon name="info" size="sm" />
+        <span>Comment ça marche</span>
+      </RouterLink>
       <button type="button" class="sidebar-shortcuts" @click="shortcutsOpen = true">
         <Icon name="help" size="sm" />
         <span>Raccourcis clavier</span>
@@ -61,9 +70,13 @@
     </aside>
     <main id="main-content" tabindex="-1" class="main-content" :class="{ 'main-content-wide': isWideRoute }" :aria-busy="routeLoading">
       <div v-if="routeLoading" class="route-progress" aria-hidden="true"><span /></div>
-      <p v-if="isDemoWeb" class="demo-web-banner">
-        Démo en ligne avec des données fictives : essayez librement, vos modifications sont oubliées au rechargement de la page.
-      </p>
+      <div v-if="isDemoWeb" class="demo-web-banner">
+        <p>Démo en ligne avec des données fictives : essayez librement, vos modifications sont oubliées au rechargement de la page.</p>
+        <nav class="demo-web-tries" aria-label="À essayer dans la démo">
+          <span class="demo-web-tries-title">À essayer :</span>
+          <RouterLink v-for="item in DEMO_TRIES" :key="item.label" :to="item.to" class="demo-web-try">{{ item.label }}</RouterLink>
+        </nav>
+      </div>
       <div v-if="loadFailed" class="connection-banner" role="alert">
         <span class="connection-banner-dot" aria-hidden="true" />
         <div class="connection-banner-text">
@@ -129,8 +142,14 @@ onMounted(() => {
   dataStore.prefetch().catch(() => {})
 })
 
-/** Démo web (voir demo/fauxServeur.js) : bandeau d'explication. */
+/** Démo web (voir demo/fauxServeur.js) : bandeau d'explication, et quelques gestes à essayer. */
 const isDemoWeb = import.meta.env.MODE === 'demo-web'
+const DEMO_TRIES = [
+  { label: 'Saisir une dépense', to: routeAction('/transactions', 'new-transaction') },
+  { label: 'Valider les opérations à traiter', to: { path: '/transactions', query: { pending: '1' } } },
+  { label: 'Rapprocher un compte', to: routeAction('/accounts', 'reconcile') },
+  { label: 'Comment ça marche', to: '/guide' }
+]
 const router = useRouter()
 const route = useRoute()
 
@@ -317,4 +336,24 @@ async function onAccountSaved() {
   color: var(--text-muted);
   font-size: 13.5px;
 }
+.demo-web-banner p { margin: 0; }
+.demo-web-tries {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  margin-top: 8px;
+}
+.demo-web-tries-title { font-weight: 600; color: var(--text-primary); }
+.demo-web-try {
+  padding: 3px 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--ink-900);
+  color: var(--azure);
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+}
+.demo-web-try:hover { border-color: var(--azure); }
 </style>
