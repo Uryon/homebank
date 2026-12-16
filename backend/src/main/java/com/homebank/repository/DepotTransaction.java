@@ -21,9 +21,6 @@ public interface DepotTransaction extends JpaRepository<Transaction, Long> {
 
     long countByAccount_Id(Long accountId);
 
-    /** Vrai si le compte porte au moins un cote de virement interne (voir ServiceCompte#update). */
-    boolean existsByAccount_IdAndTransferTransactionIsNotNull(Long accountId);
-
     /** Fetch joins de SELECT_FOR_DISPLAY : voir RequetesTransaction (evite un N+1 par tiers/virement). */
     @Query(SELECT_FOR_DISPLAY + " where t.account.id = :accountId" + NEWEST_FIRST)
     List<Transaction> findByAccount_IdOrderByDateDescIdDesc(@Param("accountId") Long accountId);

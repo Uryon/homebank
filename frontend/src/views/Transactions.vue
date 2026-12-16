@@ -779,12 +779,6 @@ useRouteActions({
   box-shadow: var(--sticky-edge-shadow);
 }
 
-.text-hint {
-  font-size: 12px;
-  color: var(--text-muted);
-  margin-top: 4px;
-  line-height: 1.4;
-}
 
 /* Place sous la barre de sélection flottante (TransactionSelectionBar.vue) pour ne pas masquer les dernières lignes. */
 .transactions-page:has(.bulk-bar) { padding-bottom: 72px; }

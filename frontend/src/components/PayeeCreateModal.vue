@@ -105,12 +105,6 @@ function submit() {
 </script>
 
 <style scoped>
-.text-hint {
-  font-size: 12px;
-  color: var(--text-faint);
-  margin-top: 4px;
-  line-height: 1.4;
-}
 .text-hint code {
   background: var(--ink-800);
   padding: 3px 6px;

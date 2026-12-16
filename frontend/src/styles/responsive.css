@@ -7,7 +7,7 @@
 .btn,
 .chip,
 .month-nav-btn,
-button.icon-button {
+.icon-btn {
     -webkit-tap-highlight-color: transparent;
 }
 

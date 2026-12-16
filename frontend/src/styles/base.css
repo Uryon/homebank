@@ -569,6 +569,13 @@ dialog.modal-overlay::backdrop, dialog.feedback-overlay::backdrop, dialog.palett
 .empty-state > * { max-width: 520px; }
 /* Texte avec liens : un paragraphe, sinon chaque lien devient un élément flex sur sa propre ligne. */
 .empty-state-text { margin: 0; }
+/* Texte d'aide discret sous un champ ou un tableau (nombre de résultats, consigne). */
+.text-hint {
+    font-size: 12px;
+    color: var(--text-faint);
+    margin-top: 4px;
+    line-height: 1.4;
+}
 /* Actions proposées par une page vide (« Nouveau compte », « Importer un relevé »…). */
 .empty-state-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
 .empty-state .text-hint { margin: 0; }

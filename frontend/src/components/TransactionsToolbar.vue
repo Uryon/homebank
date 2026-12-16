@@ -166,12 +166,6 @@ const emit = defineEmits(['validate-all', 'delete-pending', 'clear-drill-down'])
   flex-wrap: wrap;
 }
 
-.text-hint {
-  font-size: 12px;
-  color: var(--text-muted);
-  margin-top: 4px;
-  line-height: 1.4;
-}
 
 /*
  * Barre de filtres toujours visible : collée en haut pendant le défilement.

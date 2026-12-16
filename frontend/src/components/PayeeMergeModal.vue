@@ -81,12 +81,6 @@ function submit() {
 </script>
 
 <style scoped>
-.text-hint {
-  font-size: 12px;
-  color: var(--text-faint);
-  margin-top: 4px;
-  line-height: 1.4;
-}
 .merge-patterns-list {
   margin: 0;
   padding-left: 18px;
