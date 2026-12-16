@@ -3,7 +3,7 @@
     <div class="page-header">
       <div>
         <h1>Import CSV/QIF</h1>
-        <div class="subtitle">Importez vos relevés au format HomeBank (CSV) ou Quicken (QIF)</div>
+        <div class="subtitle">Importez le relevé téléchargé depuis votre banque (CSV ou QIF)</div>
         <div v-if="lastImportText" class="last-import" role="status">
           <Icon name="calendar" size="sm" /> Dernier import : {{ lastImportText }}
         </div>
@@ -13,7 +13,10 @@
     <!-- « Aucun compte » seulement si les comptes ont bien été chargés (sinon :
          serveur injoignable, signalé par le bandeau global d'App.vue). -->
     <div v-if="accountsLoaded && !accounts.length" class="empty-state" role="status">
-      Aucun compte n'est encore créé. Crée d'abord un compte avant d'importer un relevé.
+      <span>Aucun compte n'est encore créé. Créez d'abord le compte qui recevra les opérations du relevé.</span>
+      <div class="empty-state-actions">
+        <RouterLink class="btn" :to="NEW_ACCOUNT_ROUTE">Créer un compte</RouterLink>
+      </div>
     </div>
     <div v-else-if="accounts.length" class="import-layout">
       <section class="card import-card">
@@ -57,6 +60,11 @@
       <aside class="card import-help">
         <h2>Avant d'importer</h2>
         <ul>
+          <li>
+            Où trouver le fichier : dans l'espace client de votre banque, rubrique de téléchargement
+            ou d'export des opérations ; choisissez le format CSV (ou QIF) et la période voulue.
+          </li>
+          <li>Les opérations importées arrivent « à traiter » : vérifiez-les et classez-les ensuite dans la page Transactions.</li>
           <li>Les transactions déjà présentes sont détectées et ignorées : vous pouvez réimporter un relevé sans crainte.</li>
           <li>Les lignes en erreur sont listées avec leur détail après l'import.</li>
           <li>Format reconnu d'après le contenu du fichier, quelle que soit son extension : CSV ou QIF (Quicken).</li>
@@ -160,6 +168,10 @@ import InfoTip from '../components/InfoTip.vue'
 import BackupCard from '../components/BackupCard.vue'
 import Money from '../components/Money.vue'
 import { formatDate, pluralize } from '../services/format'
+import { routeAction } from '../services/routeActions'
+
+/** Page vide (aucun compte) : lien qui ouvre directement la création d'un compte. */
+const NEW_ACCOUNT_ROUTE = routeAction('/accounts', 'new-account')
 
 // Import impossible vers un compte archivé (refusé par le backend, voir
 // ServiceCompte#ensureNotArchived) : seuls les comptes actifs sont proposés.

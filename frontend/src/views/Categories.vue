@@ -115,6 +115,16 @@
     <div v-else class="empty-state">
       <span>{{ emptyListMessage }}</span>
       <button v-if="hasSearch" type="button" class="btn secondary" @click="searchQuery = ''">Effacer la recherche</button>
+      <div v-else class="empty-state-actions">
+        <button type="button" class="btn" :disabled="creatingStarter" @click="createStarter">
+          {{ creatingStarter ? 'Création…' : 'Créer les catégories courantes' }}
+        </button>
+        <button type="button" class="btn secondary" @click="openCreate()">Nouvelle catégorie</button>
+      </div>
+      <p v-if="!hasSearch" class="text-hint">
+        Alimentation, Logement, Transport, Santé, Loisirs, Salaire… avec leurs sous-catégories,
+        à renommer ou supprimer ensuite à votre goût.
+      </p>
     </div>
 
     <!-- Catégories masquées : encart à part sous les colonnes Dépenses/Revenus -->
@@ -212,6 +222,7 @@ import InfoTip from '../components/InfoTip.vue'
 import CategoryInlineEditor from '../components/CategoryInlineEditor.vue'
 import CategoryRowActions from '../components/CategoryRowActions.vue'
 import { useFieldErrors } from '../services/fieldErrors'
+import { createStarterCategories } from '../services/starterCategories'
 import { useLastAction } from '../services/lastAction'
 import { useIdSelection } from '../services/selection'
 import { categoryFullLabel as fullLabelOf, filterCategoryRoots, hiddenCategoriesMatching, visibleChildrenByRoot } from '../services/categoryFilters'
@@ -403,6 +414,38 @@ async function save(payload) {
 /** Annulation de la dernière suppression ou modification (voir services/lastAction.js). */
 const { lastAction, undoing, setLastAction, runLastAction } = useLastAction()
 
+/** Création du jeu de catégories courantes (services/starterCategories.js) en cours. */
+const creatingStarter = ref(false)
+
+/**
+ * Crée d'un clic les catégories courantes absentes, annulable. Attend le
+ * chargement des catégories : lancée par un lien (?action=starter) à
+ * l'ouverture de la page, elle ne doit pas recréer celles qui existent.
+ */
+async function createStarter() {
+  if (creatingStarter.value) return
+  creatingStarter.value = true
+  try {
+    await dataStore.ensureLoaded()
+    const idsToRemove = await createStarterCategories(dataStore.state.categories, CategoriesAPI.create)
+    await load()
+    if (!idsToRemove.length) {
+      notify('Les catégories courantes existent déjà.', 'info')
+      return
+    }
+    notify('Catégories courantes créées : renommez-les ou supprimez-les à votre goût.', 'success')
+    setLastAction('Catégories courantes créées', async () => {
+      for (const id of idsToRemove) await CategoriesAPI.remove(id)
+      await load()
+    })
+  } catch (e) {
+    alertApiError('Erreur lors de la création des catégories courantes', e)
+    await load().catch(() => {})
+  } finally {
+    creatingStarter.value = false
+  }
+}
+
 /** Fusion, changement groupé de parente et glisser-déposer (voir services/categoryStructureActions.js). */
 const {
   offerStateRestore,
@@ -568,7 +611,7 @@ async function saveCategoryEdit(id, form) {
 useSharedDataOnMount()
 
 // Actions lancées depuis la palette de commandes (Ctrl+K), voir services/routeActions.js.
-useRouteActions({ 'new-category': () => openCreate() })
+useRouteActions({ 'new-category': () => openCreate(), starter: createStarter })
 </script>
 
 <style scoped>

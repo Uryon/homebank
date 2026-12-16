@@ -569,6 +569,9 @@ dialog.modal-overlay::backdrop, dialog.feedback-overlay::backdrop, dialog.palett
 .empty-state > * { max-width: 520px; }
 /* Texte avec liens : un paragraphe, sinon chaque lien devient un élément flex sur sa propre ligne. */
 .empty-state-text { margin: 0; }
+/* Actions proposées par une page vide (« Nouveau compte », « Importer un relevé »…). */
+.empty-state-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.empty-state .text-hint { margin: 0; }
 /* Champ refusé à l'enregistrement : bordure corail et message juste dessous. */
 /* Préfixe .form-field : doit l'emporter sur le focus bleu des champs (.form-field input:focus / :focus-visible plus bas). */
 input[aria-invalid="true"], select[aria-invalid="true"],

@@ -168,6 +168,13 @@
     <div v-else class="empty-state">
       <span>{{ emptyListMessage }}</span>
       <button v-if="accounts.length && hasSearch" type="button" class="btn secondary" @click="searchQuery = ''">Effacer la recherche</button>
+      <div v-else-if="!accounts.length" class="empty-state-actions">
+        <RouterLink class="btn" :to="NEW_ACCOUNT_ROUTE">Créer un compte</RouterLink>
+      </div>
+      <div v-else-if="!hasAnyTransaction" class="empty-state-actions">
+        <RouterLink class="btn" to="/import">Importer un relevé</RouterLink>
+        <button v-if="entryAccounts.length" type="button" class="btn secondary" @click="openCreate()">Nouvelle transaction</button>
+      </div>
     </div>
 
     <TransactionCreateModal
@@ -246,7 +253,7 @@ import { useTransactionSplit } from '../services/transactionSplit'
 import { useTransactionRowActions } from '../services/transactionRowActions'
 import { drillDownMatcher, hasSmoothedContribution } from '../services/drillDown'
 import { useTransactionsRouteQuery } from '../services/transactionsRouteQuery'
-import { useRouteActions } from '../services/routeActions'
+import { routeAction, useRouteActions } from '../services/routeActions'
 
 /*
  * Barre de filtres collée en haut pendant le défilement (voir
@@ -465,9 +472,14 @@ const tableColumnCount = computed(() => (showBalance.value ? 13 : 12))
 
 const hasSearch = computed(() => searchQuery.value.trim() !== '')
 
+/** Base sans aucune opération (premier lancement) : la page vide propose d'importer ou de saisir. */
+const hasAnyTransaction = computed(() => dataStore.state.transactions.length > 0)
+const NEW_ACCOUNT_ROUTE = routeAction('/accounts', 'new-account')
+
 const emptyListMessage = computed(() => {
   if (!accounts.value.length) return "Créez d'abord un compte pour ajouter des transactions."
   if (hasSearch.value) return 'Aucune transaction ne correspond à cette recherche.'
+  if (!hasAnyTransaction.value) return 'Aucune opération pour l\'instant : importez le relevé téléchargé depuis votre banque, ou saisissez une opération.'
   return 'Aucune transaction pour ce filtre.'
 })
 

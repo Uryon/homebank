@@ -54,34 +54,45 @@
     <!-- Liste des comptes : réservée à l'export PDF (voir AccountsPrintCard.vue). -->
     <AccountsPrintCard :accounts="accounts" :balances="balances" />
 
-    <div class="card forecast-card chart-card" :class="{ 'section-collapsed': isCollapsed('solde') }">
-      <ForecastChart :points="forecast.points" :loan-owned-series="loanOwnedSeries" :monthly-trend="forecast.monthlyTrend" />
+    <!-- Aucune opération encore : un message plutôt que des graphiques et tableaux à zéro. -->
+    <div v-if="noTransactionsYet" class="empty-state">
+      <span>Les graphiques et l'analyse mois par mois apparaîtront ici dès vos premières opérations.</span>
+      <div class="empty-state-actions">
+        <RouterLink class="btn" to="/import">Importer un relevé</RouterLink>
+        <RouterLink class="btn secondary" to="/guide">Comment ça marche</RouterLink>
+      </div>
     </div>
 
-    <div class="top-row-grid">
-      <div class="card compact-card savings-card chart-card" :class="{ 'section-collapsed': isCollapsed('epargne') }">
-        <div class="card-title"><SectionToggle section="epargne" label="Épargne mensuelle" />Épargne mensuelle — {{ periodLabel }}</div>
-        <div class="section-body savings-body">
-          <SavingsChart :points="savingsPoints" />
-          <p class="chart-note">Épargne = revenus du mois − dépenses du mois. Cliquez sur une barre pour voir les transactions du mois.</p>
-        </div>
+    <template v-else>
+      <div class="card forecast-card chart-card" :class="{ 'section-collapsed': isCollapsed('solde') }">
+        <ForecastChart :points="forecast.points" :loan-owned-series="loanOwnedSeries" :monthly-trend="forecast.monthlyTrend" />
       </div>
 
-      <PeriodicCards :periodic="periodicExpenses" :status="periodicStatus" />
-    </div>
+      <div class="top-row-grid">
+        <div class="card compact-card savings-card chart-card" :class="{ 'section-collapsed': isCollapsed('epargne') }">
+          <div class="card-title"><SectionToggle section="epargne" label="Épargne mensuelle" />Épargne mensuelle — {{ periodLabel }}</div>
+          <div class="section-body savings-body">
+            <SavingsChart :points="savingsPoints" />
+            <p class="chart-note">Épargne = revenus du mois − dépenses du mois. Cliquez sur une barre pour voir les transactions du mois.</p>
+          </div>
+        </div>
 
-    <WhereMoneyCard
-      :data="whereMoneyData"
-      :range="whereMoneyRange"
-      :scope="whereMoneyScope"
-      :month-label="monthLabel"
-      :period-label="whereMoneyPeriodLabel"
-      :unavailable="reportsLoadFailed"
-      :loading="!whereMoneyLoaded"
-      @update:scope="setWhereMoneyScope"
-    />
+        <PeriodicCards :periodic="periodicExpenses" :status="periodicStatus" />
+      </div>
 
-    <MonthlyAnalysisTables :analysis="monthlyAnalysis" :period-label="periodLabel" :unavailable="reportsLoadFailed" />
+      <WhereMoneyCard
+        :data="whereMoneyData"
+        :range="whereMoneyRange"
+        :scope="whereMoneyScope"
+        :month-label="monthLabel"
+        :period-label="whereMoneyPeriodLabel"
+        :unavailable="reportsLoadFailed"
+        :loading="!whereMoneyLoaded"
+        @update:scope="setWhereMoneyScope"
+      />
+
+      <MonthlyAnalysisTables :analysis="monthlyAnalysis" :period-label="periodLabel" :unavailable="reportsLoadFailed" />
+    </template>
 
     <CellTransactionsPopover
       :visible="hover.visible"
@@ -232,12 +243,16 @@ const accounts = computed(() => dataStore.state.accounts)
 const gettingStartedHidden = ref(isGettingStartedDismissed())
 const gettingStarted = computed(() => gettingStartedSteps({
   accountCount: dataStore.state.accounts.length,
+  categoryCount: dataStore.state.categories.length,
   transactionCount: dataStore.state.transactions.length,
   uncategorizedCount: todoItems.value.find(item => item.key === 'uncategorized')?.count ?? 0
 }))
+/** Base sans aucune opération (une fois chargée) : graphiques et tableaux remplacés par un message. */
+const noTransactionsYet = computed(() => dataStore.state.loaded.transactions && !dataStore.state.transactions.length)
 const showGettingStarted = computed(() =>
   !gettingStartedHidden.value
   && dataStore.state.loaded.accounts
+  && dataStore.state.loaded.categories
   && dataStore.state.loaded.transactions
   && gettingStarted.value.some(step => !step.done)
 )

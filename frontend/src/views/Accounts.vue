@@ -105,7 +105,12 @@
       </tfoot>
     </table>
     </div>
-    <div v-else-if="accountsLoaded" class="empty-state">Aucun compte. Créez-en un pour commencer à suivre vos transactions.</div>
+    <div v-else-if="accountsLoaded" class="empty-state">
+      <span>Aucun compte. Créez-en un pour commencer à suivre vos transactions : compte courant, livret, carte de crédit…</span>
+      <div class="empty-state-actions">
+        <button type="button" class="btn" @click="openCreate">Nouveau compte</button>
+      </div>
+    </div>
 
     <AccountModal
       v-if="showModal"
