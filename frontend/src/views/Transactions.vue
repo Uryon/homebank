@@ -64,94 +64,31 @@
       @clear="clearSelection"
     />
 
-    <div class="table-scroll" v-if="filteredTransactions.length">
-      <table v-row-nav="'tr[data-transaction-id]'" class="transactions-table" :class="{ 'with-balance': showBalance }">
-        <colgroup>
-          <col class="col-select" />
-          <col class="col-status" />
-          <col class="col-date" />
-          <col class="col-account" />
-          <col class="col-payee" />
-          <col class="col-category" />
-          <col class="col-memo" />
-          <col class="col-amount" />
-          <col class="col-amount" />
-          <col v-if="showBalance" class="col-amount" />
-          <col class="col-monthly" />
-          <col class="col-monthly" />
-          <col class="col-actions" />
-        </colgroup>
-        <thead>
-          <tr>
-            <th class="num">
-              <input
-                type="checkbox"
-                :checked="allPagedSelected"
-                title="Sélectionner/désélectionner toutes les transactions actuellement affichées"
-                aria-label="Sélectionner/désélectionner toutes les transactions actuellement affichées"
-                @change="toggleSelectAllPaged"
-              />
-            </th>
-            <th title="Statut de validation (rapprochement bancaire)"><span class="sr-only">Statut</span></th>
-            <SortHeader :sort="sort" sort-key="date" label="Date" title="Trier par date" @sort="toggleSort" />
-            <th>Compte</th>
-            <SortHeader :sort="sort" sort-key="payee" label="Tiers" title="Trier par tiers (A→Z)" @sort="toggleSort" />
-            <th>Catégorie</th>
-            <th>Mémo</th>
-            <SortHeader class="num" :sort="sort" sort-key="expense" label="Dépense" title="Trier par dépense (la plus grosse en premier)" @sort="toggleSort" />
-            <SortHeader class="num" :sort="sort" sort-key="income" label="Revenu" title="Trier par revenu (le plus gros en premier)" @sort="toggleSort" />
-            <th v-if="showBalance" class="num" title="Solde du compte après chaque opération, dans l'ordre chronologique (solde initial compris)">Solde</th>
-            <th class="num th-icon" title="Dépense périodique récurrente">
-              <Icon name="refresh" size="sm" /><span class="sr-only">Récurrent</span>
-            </th>
-            <th class="num th-icon" title="Transaction exceptionnelle : exclue des tableaux de bord (ex : achat d'une voiture)">
-              <Icon name="eyeOff" size="sm" /><span class="sr-only">Exception</span>
-            </th>
-            <th></th>
-          </tr>
-        </thead>
-
-        <tbody>
-          <template v-for="(t, index) in pagedTransactions" :key="t.id">
-          <!-- Intertitre à chaque changement de mois (liste triée par date décroissante) -->
-          <tr v-if="monthHeaders.has(index)" class="month-row">
-            <th :colspan="tableColumnCount" scope="rowgroup">
-              <span class="month-row-label">{{ monthHeaders.get(index).label }}</span>
-              <span class="month-row-meta">
-                {{ pluralize(monthHeaders.get(index).count, 'transaction', 'transactions') }}
-                · solde
-                <span class="amount" :class="monthHeaders.get(index).total >= 0 ? 'positive' : 'negative'">{{ formatAmount(monthHeaders.get(index).total) }}</span>
-              </span>
-            </th>
-          </tr>
-          <TransactionRow
-            :transaction="t"
-            :is-editing="editingId === t.id"
-            :accounts="accounts"
-            :payees="payees"
-            :flat-categories="flatCategories"
-            :accounts-by-id="accountsById"
-            :categories-by-id="categoriesById"
-            :payee-index="payeeByNormalizedName"
-            :today-iso="todayIso"
-            :selected="selectedIds.has(t.id)"
-            :show-balance="showBalance"
-            :balance-after="runningBalances?.get(t.id) ?? null"
-            @start-edit="startEdit(t)"
-            @cancel-edit="cancelEdit"
-            @confirm-edit="confirmEdit"
-            @toggle-validated="toggleValidated"
-            @toggle-periodic="togglePeriodic"
-            @toggle-exceptional="toggleExceptional"
-            @toggle-select="toggleSelect"
-            @remove="remove"
-            @split="openSplit"
-            @duplicate="duplicateTransaction"
-          />
-          </template>
-        </tbody>
-      </table>
-    </div>
+    <TransactionsTable
+      v-if="filteredTransactions.length"
+      :rows="pagedTransactions"
+      :month-headers="monthHeaders"
+      :sort="sort"
+      :editing-id="editingId"
+      :selected-ids="selectedIds"
+      :all-selected="allPagedSelected"
+      :running-balances="runningBalances"
+      :accounts="accounts"
+      :payees="payees"
+      :payee-index="payeeByNormalizedName"
+      @sort="toggleSort"
+      @toggle-select-all="toggleSelectAllPaged"
+      @start-edit="startEdit"
+      @cancel-edit="cancelEdit"
+      @confirm-edit="confirmEdit"
+      @toggle-validated="toggleValidated"
+      @toggle-periodic="togglePeriodic"
+      @toggle-exceptional="toggleExceptional"
+      @toggle-select="toggleSelect"
+      @remove="remove"
+      @split="openSplit"
+      @duplicate="duplicateTransaction"
+    />
 
     <div v-if="filteredTransactions.length" class="scroll-status">
       <span class="text-hint">
@@ -221,37 +158,32 @@ import { ref, computed, watch, nextTick } from 'vue'
 import { TransactionsAPI } from '../services/api'
 import { dataStore } from '../services/dataStore'
 import { restorationSnapshots } from '../services/undoRestore'
-import { parseAmountQuery } from '../services/search'
-import { buildSearchIndex, filterByStatusAndPeriod, filterBySearch } from '../services/transactionFilters'
-import { needsCategory } from '../services/categories'
 import { indexPayeesByName } from '../services/payee'
-import TransactionRow from '../components/TransactionRow.vue'
+import TransactionsTable from '../components/TransactionsTable.vue'
 import TransactionCreateModal from '../components/TransactionCreateModal.vue'
 import TransactionSelectionBar from '../components/TransactionSelectionBar.vue'
 import TransactionBulkEditModal from '../components/TransactionBulkEditModal.vue'
 import TransactionSplitModal from '../components/TransactionSplitModal.vue'
 import { useRowSelection } from '../services/rowSelection'
-import { DEFAULT_TRANSACTION_SORT, TRANSACTION_SORT_DIRECTIONS, isChronologicalSort, sortTransactions } from '../services/transactionSort'
-import { nextSort } from '../services/tableSort'
-import SortHeader from '../components/SortHeader.vue'
+import { isChronologicalSort } from '../services/transactionSort'
 import TransactionsToolbar from '../components/TransactionsToolbar.vue'
 import SkeletonRows from '../components/SkeletonRows.vue'
 import { monthHeadersByIndex, summarizeByMonth } from '../services/monthGroups'
 import Icon from '../components/Icon.vue'
 import TransactionsSubNav from './TransactionsSubNav.vue'
 import AccountSummaryBar from '../components/AccountSummaryBar.vue'
-import { formatAmount, pluralize, toLocalIsoDate } from '../services/format'
+import { pluralize, toLocalIsoDate } from '../services/format'
 import { downloadCsv, safeFileName, transactionsToCsv } from '../services/csvExport'
 import { activeAccounts, runningBalanceById } from '../services/accounts'
 import { refreshAfterSavedAction } from '../services/errors'
-import { accountsById, categoriesById, categoryLabelById, flatCategories, useSharedDataOnMount } from '../services/sharedData'
+import { accountsById, categoriesById, flatCategories, useSharedDataOnMount } from '../services/sharedData'
 import { useProgressiveList } from '../services/progressiveList'
 import { useElementHeight } from '../services/elementHeight'
+import { useTransactionList } from '../services/transactionList'
 import { useTransactionCreation } from '../services/transactionCreation'
 import { useTransactionBulkActions } from '../services/transactionBulkActions'
 import { useTransactionSplit } from '../services/transactionSplit'
 import { useTransactionRowActions } from '../services/transactionRowActions'
-import { drillDownMatcher, hasSmoothedContribution } from '../services/drillDown'
 import { useTransactionsRouteQuery } from '../services/transactionsRouteQuery'
 import { routeAction, useRouteActions } from '../services/routeActions'
 
@@ -267,14 +199,12 @@ const toolbarEl = computed(() => toolbarComponent.value?.$el ?? null)
 const toolbarHeight = useElementHeight(toolbarEl)
 const stickyOffsetStyle = computed(() => ({ '--tx-toolbar-height': `${toolbarHeight.value}px` }))
 
-const filterAccount = ref(null)
-const filterMonth = ref(null)
-const filterYear = ref(null)
-const pendingOnly = ref(false)
-const uncategorizedOnly = ref(false)
-// Critères reçus du tableau de bord (clic sur un montant), voir services/drillDown.js.
-const drillDown = ref(null)
-const searchQuery = ref('')
+/** Filtres, recherche et tri (voir services/transactionList.js). */
+const {
+  filters, transactions, availableYears, uncategorizedCount, drillDownHasSmoothed,
+  hasSearch, amountQuery, filteredTransactions, sort, toggleSort, sortedTransactions
+} = useTransactionList()
+const { searchQuery, pendingOnly, uncategorizedOnly, filterAccount, filterMonth, filterYear, drillDown } = filters
 
 // Donnees issues du cache partage (deja precharge au demarrage de l'app,
 // voir App.vue / dataStore.js) : s'affichent instantanement sans attendre
@@ -286,29 +216,6 @@ const entryAccounts = computed(() => activeAccounts(accounts.value))
 const transactionsLoaded = computed(() => dataStore.state.loaded.transactions && dataStore.state.loaded.accounts)
 const loadFailed = computed(() => dataStore.state.loadFailed)
 const payees = computed(() => dataStore.state.payees)
-
-/**
- * Liste courante : le cache partagé (toutes les transactions, déjà triées
- * comme le backend trie la liste d'un compte), filtré ici sur le compte
- * choisi. Une seule source de données : une modification faite sous filtre
- * met aussi à jour la sidebar et le tableau de bord, et changer de compte
- * n'attend aucun appel réseau. Recalculé seulement quand le cache ou le
- * compte change, jamais à la frappe.
- */
-const transactions = computed(() => {
-  const all = dataStore.state.transactions
-  const accountId = filterAccount.value
-  return accountId === null ? all : all.filter(t => t.accountId === accountId)
-})
-
-/** Années distinctes présentes dans la liste courante (compte filtré ou non), pour peupler le filtre Année. Recalculé uniquement quand la liste change, pas à chaque frappe. */
-const availableYears = computed(() => {
-  const years = new Set()
-  for (const t of transactions.value) {
-    if (t.date) years.add(Number(t.date.slice(0, 4)))
-  }
-  return Array.from(years).sort((a, b) => b - a)
-})
 
 /** Annulation de la dernière action (voir services/lastAction.js et UndoBar.vue). */
 const { lastAction, undoing, setLastAction, runLastAction } = useLastAction()
@@ -376,48 +283,6 @@ const oldestPendingDate = computed(() => {
   return oldest
 })
 
-const uncategorizedCount = computed(() =>
-  transactions.value.filter(needsCategory).length
-)
-
-/**
- * Nom "brut" de la categorie (juste "Salaire", sans le prefixe parent ni
- * l'icone) par id — distinct de categoryLabelById (voir services/sharedData.js) : une recherche
- * exacte ("Salaire" entre guillemets) doit matcher ce nom precis, alors que
- * le libelle complet ("Traitements et salaires : Salaire") ne serait jamais
- * strictement egal a ce que l'utilisateur tape.
- */
-const categoryNameById = computed(() => {
-  const map = new Map()
-  for (const c of dataStore.state.categories) map.set(c.id, c.name)
-  return map
-})
-
-/** Champs de recherche normalisés, recalculés seulement quand la liste change (voir services/transactionFilters.js). */
-const searchIndexById = computed(() =>
-  buildSearchIndex(transactions.value, categoryLabelById.value, categoryNameById.value))
-
-/** Statut, critères du tableau de bord et mois / année : étape séparée, jamais refaite à la frappe. */
-const statusAndDateFiltered = computed(() => filterByStatusAndPeriod(transactions.value, {
-  pendingOnly: pendingOnly.value,
-  uncategorizedOnly: uncategorizedOnly.value,
-  drillDownMatch: drillDown.value ? drillDownMatcher(transactions.value, drillDown.value, categoriesById.value) : null,
-  month: filterMonth.value,
-  year: filterYear.value
-}))
-
-/** Recherche texte (« Bouygues;29,99 », "CAF" exact) ou comparaison de montant (« > 100 »). */
-const filteredTransactions = computed(() =>
-  filterBySearch(statusAndDateFiltered.value, searchQuery.value, amountQuery.value, searchIndexById.value))
-
-/**
- * Tri par clic sur les en-têtes Date / Tiers / Dépense / Revenu (voir
- * services/transactionSort.js). Calculé une fois par changement de filtre
- * ou de tri ; l'ordre par défaut (date décroissante) ne coûte rien.
- */
-const sort = ref(DEFAULT_TRANSACTION_SORT)
-const sortedTransactions = computed(() => sortTransactions(filteredTransactions.value, sort.value))
-
 /**
  * Exporte les transactions affichées (filtres, recherche et tri compris,
  * toutes pages confondues) au format CSV de HomeBank, réimportable (voir
@@ -433,10 +298,6 @@ function exportCsv() {
   const csv = transactionsToCsv(sortedTransactions.value, { categoriesById: categoriesById.value, accountsById: accountsById.value })
   downloadCsv(fileName, csv)
   notify(`${pluralize(sortedTransactions.value.length, 'transaction exportée', 'transactions exportées')}.`, 'success')
-}
-
-function toggleSort(key) {
-  sort.value = nextSort(sort.value, key, TRANSACTION_SORT_DIRECTIONS)
 }
 
 /**
@@ -467,11 +328,6 @@ const monthHeaders = computed(() =>
   isChronologicalSort(sort.value) ? monthHeadersByIndex(pagedTransactions.value, monthSummaries.value) : new Map()
 )
 
-/** Colonnes du tableau (voir le colgroup) : 13 avec la colonne Solde, 12 sinon. */
-const tableColumnCount = computed(() => (showBalance.value ? 13 : 12))
-
-const hasSearch = computed(() => searchQuery.value.trim() !== '')
-
 /** Base sans aucune opération (premier lancement) : la page vide propose d'importer ou de saisir. */
 const hasAnyTransaction = computed(() => dataStore.state.transactions.length > 0)
 const NEW_ACCOUNT_ROUTE = routeAction('/accounts', 'new-account')
@@ -482,13 +338,6 @@ const emptyListMessage = computed(() => {
   if (!hasAnyTransaction.value) return 'Aucune opération pour l\'instant : importez le relevé téléchargé depuis votre banque, ou saisissez une opération.'
   return 'Aucune transaction pour ce filtre.'
 })
-
-/**
- * Recherche par montant avec operateur (">", "<", "=") : filtree localement
- * sur les transactions deja chargees (cache partage), comme la recherche
- * texte — resultat immediat, sans appel reseau ni attente a chaque frappe.
- */
-const amountQuery = computed(() => parseAmountQuery(searchQuery.value))
 
 /**
  * Etend le lot rendu pour que la transaction cochee `id` (voir
@@ -536,9 +385,8 @@ watch(
  * recherche et du tri affichés ; recalculé seulement quand le cache ou le
  * compte change, jamais à la frappe.
  */
-const showBalance = computed(() => filterAccount.value != null && accountsById.value.has(filterAccount.value))
 const runningBalances = computed(() =>
-  showBalance.value ? runningBalanceById(dataStore.state.transactions, accountsById.value.get(filterAccount.value)) : null
+  selectedAccount.value ? runningBalanceById(dataStore.state.transactions, selectedAccount.value) : null
 )
 
 /** Validation et suppression des transactions en attente, édition et suppression des transactions cochées. */
@@ -562,13 +410,6 @@ const {
 /** Division d'une transaction en deux (saisie : TransactionSplitModal.vue). */
 const { splitTransaction, splitSaving, splitError, openSplit, closeSplitModal, saveSplit } =
   useTransactionSplit({ load, setLastAction })
-
-/**
- * Une transaction est "future" si sa date est strictement postérieure à
- * aujourd'hui : elle est prévue mais n'a pas encore réellement eu lieu
- * (comparaison de chaînes ISO "AAAA-MM-JJ", fiable sans passer par Date()).
- */
-const todayIso = toLocalIsoDate()
 
 /**
  * Recharge le cache partagé après une modification (l'affichage courant reste
@@ -608,14 +449,9 @@ const payeeByNormalizedName = computed(() => indexPayeesByName(payees.value))
 
 /** Paramètres d'URL : recherche, filtres et critères du tableau de bord (voir services/transactionsRouteQuery.js). */
 const { applyRouteQuery, clearDrillDown } = useTransactionsRouteQuery({
-  filters: { searchQuery, pendingOnly, uncategorizedOnly, filterAccount, filterMonth, filterYear, drillDown },
+  filters,
   isLoaded: () => dataStore.state.loaded.transactions
 })
-
-/** Vrai si la liste filtrée contient une transaction lissée sur 12 mois au tableau de bord (total différent du montant cliqué). */
-const drillDownHasSmoothed = computed(() =>
-  !!drillDown.value && hasSmoothedContribution(transactions.value, drillDown.value, categoriesById.value)
-)
 
 /**
  * Page prête : données chargées et paramètres d'URL appliqués. Les actions
@@ -651,134 +487,10 @@ useRouteActions({
 </script>
 
 <style scoped>
-/* Colonnes étroites de sélection et de statut : la troncature des cellules (…)
-   s'y déclenchait pour un simple espace et affichait un point après la case. */
-.transactions-table thead th:first-child,
-.transactions-table :deep(td:is(.cell-select, .cell-status)) { text-overflow: clip; }
-/*
- * Volontairement pas d'overflow-x ici : un position:sticky sur le thead
- * (ci-dessous) ne colle au scroll de la PAGE que si aucun ancêtre entre lui
- * et le viewport n'a d'overflow non-visible (même overflow-x seul suffit à
- * casser la stickiness, voir memoire du projet). Si le tableau est trop
- * large pour l'ecran, c'est donc toute la page qui scrolle horizontalement
- * plutot qu'un scroll confine au tableau.
- */
-.table-scroll {
-  border: 1px solid var(--line-strong);
-  border-radius: 12px;
-  background: var(--ink-900);
-  box-shadow: var(--shadow-sm);
-}
-/* Largeurs calibrées pour tenir sans défilement horizontal sur un écran de
-   1440 px (sidebar comprise) ; en dessous, c'est la page qui défile. */
-.transactions-table {
-  min-width: 1130px;
-  width: 100%;
-  table-layout: fixed;
-}
-/* Tiers et Catégorie sont les colonnes qu'on lit : elles prennent la place
-   gagnée sur les cases à cocher (en-têtes en icônes) et sur le compte. */
-.col-select { width: 36px; }
-/* Assez large pour la date suivie du badge « Prévu » (transactions futures). */
-.col-date { width: 146px; }
-.col-status { width: 40px; }
-.col-account { width: 84px; }
-.col-payee { width: 200px; }
-/* La catégorie prend toute la place restante ; le mémo, peu rempli, reste étroit. */
-.col-category { width: auto; }
-.col-memo { width: 56px; }
-/* Sur grand écran, la catégorie a largement de quoi s'afficher : le mémo et
-   le compte récupèrent de la place pour être lisibles sans troncature. */
-@media (min-width: 1700px) {
-  .col-memo { width: 200px; }
-  .col-account { width: 150px; }
-}
-/* Assez large pour « -100 000,00 € » : jamais de troncature sur un montant. */
-.col-amount { width: 104px; }
-.col-monthly { width: 46px; }
-.col-actions { width: 108px; } /* 3 boutons de 28 px (dupliquer, diviser, supprimer) + écarts et marges */
-/* Portables (1 366 à 1 439 px) : le tableau tient sans barre de défilement
-   horizontale, en prenant un peu sur le tiers. La colonne Solde réclame plus. */
-@media (min-width: 601px) and (max-width: 1439px) {
-  .transactions-table { min-width: 1060px; }
-  .transactions-table.with-balance { min-width: 1110px; }
-  .col-payee { width: 170px; }
-  /* Colonne Catégorie étroite : la sous-catégorie seule reste lisible, le parent est dans l'infobulle. */
-  .transactions-table :deep(td.col-cat .cat-parent) { display: none; }
-}
-@media (min-width: 601px) and (max-width: 1535px) {
-  .transactions-table.with-balance .col-payee { width: 170px; }
-  .transactions-table.with-balance :deep(td.col-cat .cat-parent) { display: none; }
-}
-
-/* Intertitre de mois : reste collé sous l'en-tête du tableau (43 px) pendant
-   le défilement, pour toujours savoir quel mois on est en train de lire. */
-.transactions-table .month-row th {
-  position: sticky;
-  top: calc(var(--tx-sticky-top) + 43px);
-  z-index: 5;
-  padding: 7px 12px;
-  background: var(--surface-sunken);
-  border-top: 1px solid var(--line-strong);
-  border-bottom: 1px solid var(--line);
-  text-align: left;
-  white-space: nowrap;
-  overflow: visible;
-}
-.month-row-label {
-  color: var(--text-primary);
-  font-size: 13px;
-  font-weight: 650;
-  letter-spacing: -0.01em;
-}
-.month-row-meta {
-  margin-left: 10px;
-  color: var(--text-muted);
-  font-size: 12px;
-  font-weight: 500;
-}
-.month-row-meta .amount { font-size: 12px; }
-
-.transactions-table th.th-icon {
-  text-align: center;
-  color: var(--text-faint);
-}
-
-.transactions-table th {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
 /* Sous la barre de filtres collante (hauteur + son écart de 14 px avec le tableau). */
 .transactions-page {
   --tx-sticky-top: calc(var(--tx-toolbar-height, 0px) + 14px);
 }
-
-.transactions-table thead th {
-  position: sticky;
-  top: var(--tx-sticky-top);
-  z-index: 6;
-}
-
-/*
- * La colonne Actions reste toujours visible même si le tableau déborde
- * horizontalement (beaucoup de colonnes) : on la fixe à droite plutôt que
- * de forcer l'utilisateur à scroller jusqu'au bout pour supprimer/valider
- * une ligne. Le style des cellules (td) correspondantes vit desormais dans
- * TransactionRow.vue, qui gere sa propre ligne. z-index plus eleve que le
- * thead sticky "simple" ci-dessus car cette cellule cumule top:0 ET right:0
- * (coin haut-droit) et doit rester au-dessus des td sticky (right:0) du
- * corps du tableau pendant le scroll.
- */
-.transactions-table th:last-child {
-  position: sticky;
-  right: 0;
-  background: var(--surface-sunken);
-  z-index: 7;
-  box-shadow: var(--sticky-edge-shadow);
-}
-
 
 /* Place sous la barre de sélection flottante (TransactionSelectionBar.vue) pour ne pas masquer les dernières lignes. */
 .transactions-page:has(.bulk-bar) { padding-bottom: 72px; }
@@ -809,55 +521,6 @@ useRouteActions({
   }
 }
 
-.transactions-page .transactions-table {
-  font-size: 13px;
-  border-spacing: 0;
-}
-
-.transactions-page .transactions-table thead th {
-  height: 43px;
-  padding: 10px 8px;
-  background: var(--table-head-bg);
-  color: var(--table-head-text);
-  font-size: 10.5px;
-  font-weight: 700;
-  letter-spacing: .055em;
-  text-transform: none;
-  border-bottom: 1px solid var(--table-head-border);
-}
-
-.transactions-page .transactions-table tbody td {
-  padding: 10px 11px;
-  border-bottom: 1px solid var(--line);
-  font-size: 12.5px;
-  line-height: 1.45;
-  vertical-align: middle;
-}
-
-.transactions-page .transactions-table tbody tr:last-child td {
-  border-bottom: 0;
-}
-
-.transactions-page .transactions-table tbody tr:hover td {
-  background: var(--row-hover);
-}
-
-.transactions-page .transactions-table tbody tr.row-selected td,
-.transactions-page .transactions-table tbody tr.row-selected:hover td {
-  background: var(--row-selected);
-}
-
-.transactions-page .transactions-table tbody tr.row-editing td {
-  background: var(--row-editing);
-}
-
-.transactions-page .transactions-table td.amount {
-  font-size: 12.5px;
-  font-weight: 650;
-  letter-spacing: -.015em;
-}
-
-
 .transactions-page .scroll-status {
   display: flex;
   align-items: center;
@@ -870,64 +533,6 @@ useRouteActions({
   .transactions-page .page-header {
     align-items: flex-start;
     gap: 12px;
-  }
-}
-
-/* Téléphone : chaque transaction devient une carte de deux lignes, au lieu d'un
-   tableau de 12 colonnes où le montant sortait de l'écran.
-     ligne 1 : sélection | tiers           | montant
-     ligne 2 : statut    | date            | catégorie
-   Compte, mémo, solde, cases périodique/exceptionnelle et actions restent accessibles
-   en touchant la ligne (édition, où toutes les cellules s'empilent). */
-@media (max-width: 600px) {
-  .transactions-page .transactions-table {
-    display: block;
-    min-width: 0; /* annule les 640 px imposés aux tableaux mobiles (style.css) */
-  }
-  .transactions-table colgroup,
-  .transactions-table thead { display: none; }
-  .transactions-table tbody { display: block; }
-  .transactions-table tbody :deep(tr) {
-    display: grid;
-    grid-template-columns: 34px minmax(0, 1fr) auto;
-    align-items: center;
-    border-bottom: 1px solid var(--line);
-  }
-  .transactions-table .month-row th { grid-column: 1 / -1; }
-  /* Fond d'état (prévue, sélectionnée) porté par la carte entière : posé sur
-     chaque cellule, il laissait des bandes blanches là où la grille n'est pas
-     couverte (catégorie calée à droite, cellules de hauteurs différentes). */
-  .transactions-page .transactions-table tbody :deep(tr:is(.row-future, .row-selected) td) { background: transparent; }
-  .transactions-page .transactions-table tbody :deep(tr.row-future) { background: var(--ink-800); }
-  .transactions-page .transactions-table tbody :deep(tr.row-selected) { background: var(--row-selected); }
-  .transactions-page .transactions-table tbody :deep(td) {
-    border-bottom: 0;
-    padding: 5px 8px;
-  }
-  .transactions-table :deep(tr:not(.row-editing) td:is(.cell-account, .cell-memo, .cell-balance, .cell-periodic, .cell-exceptional, .cell-actions)),
-  .transactions-table :deep(td:is(.cell-expense, .cell-income):empty) { display: none; }
-  .transactions-table :deep(td.cell-select) { grid-area: 1 / 1; padding-bottom: 0; }
-  .transactions-table :deep(td.col-payee) { grid-area: 1 / 2; padding-bottom: 0; font-size: 13.5px; font-weight: 600; }
-  .transactions-table :deep(td:is(.cell-expense, .cell-income)) { grid-area: 1 / 3; padding-bottom: 0; font-size: 13.5px; }
-  .transactions-table :deep(td.cell-status) { grid-area: 2 / 1; padding-top: 2px; }
-  .transactions-table :deep(td.col-date) { grid-area: 2 / 2; padding-top: 2px; color: var(--text-muted); }
-  .transactions-table :deep(td.col-cat) { grid-area: 2 / 3; padding-top: 2px; justify-self: end; max-width: 52vw; }
-  /* Sous-catégorie seule : la catégorie parente (dans l'infobulle) tronquait les deux noms. */
-  .transactions-table :deep(td.col-cat .cat-parent) { display: none; }
-  /* Édition : un champ par ligne, sur toute la largeur. */
-  .transactions-table :deep(tr.row-editing td) { grid-column: 1 / -1; }
-  .transactions-table :deep(tr.row-editing td.cell-select) { display: none; }
-  .transactions-table :deep(tr.row-editing td[data-label]) {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    text-align: left;
-  }
-  .transactions-table :deep(tr.row-editing td[data-label] input) { width: auto; flex: 0 0 auto; margin: 0; }
-  .transactions-table :deep(tr.row-editing td[data-label]::after) {
-    content: attr(data-label);
-    font-size: 13px;
-    color: var(--text-muted);
   }
 }
 </style>

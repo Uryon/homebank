@@ -22,6 +22,12 @@ export function usageByPayeeId(transactions) {
 }
 
 const EMPTY_USAGE = { count: 0, lastDate: '' }
+
+/** Utilisation d'un tiers, nulle s'il n'a aucune transaction. */
+export function usageOf(usage, payeeId) {
+  return usage.get(payeeId) || EMPTY_USAGE
+}
+
 const nameCollator = new Intl.Collator('fr', { sensitivity: 'base', numeric: true })
 
 /** Sens par défaut au premier clic sur une colonne : A→Z pour le nom, le plus grand / le plus récent d'abord sinon. */
@@ -34,7 +40,7 @@ export function nextSort(current, key) {
 
 function compareBy(key, usage) {
   if (key === 'name') return (a, b) => nameCollator.compare(a.name, b.name)
-  const get = (p) => usage.get(p.id) || EMPTY_USAGE
+  const get = (p) => usageOf(usage, p.id)
   if (key === 'count') return (a, b) => get(a).count - get(b).count || get(a).lastDate.localeCompare(get(b).lastDate)
   if (key === 'lastDate') return (a, b) => get(a).lastDate.localeCompare(get(b).lastDate) || get(a).count - get(b).count
   return null

@@ -94,7 +94,7 @@ function sameAmount(idx, cents) {
 
 /**
  * Un critère matche l'index précalculé d'une transaction (voir
- * searchIndexById dans Transactions.vue) : en mode "contient" (défaut) il
+ * searchIndexById dans transactionList.js) : en mode "contient" (défaut) il
  * suffit que le terme soit inclus dans le tiers, la catégorie, le mémo, le
  * libellé du relevé bancaire (transaction importée, utile quand le tiers a
  * été renommé depuis) ou le montant (montant égal au centime près si le

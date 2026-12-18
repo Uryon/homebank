@@ -69,7 +69,7 @@ import { isOptionalNumber } from '../services/emitValidators'
 const props = defineProps({
   month: { type: Number, default: null },
   year: { type: Number, default: null },
-  // Années presentes dans les donnees (voir Transactions.vue#availableYears),
+  // Années presentes dans les donnees (voir services/transactionList.js),
   // utilisees pour borner la navigation ‹ › aux annees qui contiennent
   // effectivement des transactions (meme perimetre que l'ancien <select>).
   availableYears: { type: Array, default: () => [] }
