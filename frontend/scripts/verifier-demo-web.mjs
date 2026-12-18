@@ -12,7 +12,7 @@
  * Code de sortie 1 au moindre écart.
  *
  * Prérequis : le jar du backend (`mvn package -DskipTests` dans backend/) et
- * Java 21 (JAVA_HOME, sinon `java` du PATH).
+ * Java 25 (JAVA_HOME, sinon `java` du PATH).
  */
 import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'

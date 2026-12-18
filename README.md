@@ -69,13 +69,13 @@ libellé plus long est tronqué plutôt que de faire rejeter la ligne.
 
 ```
 homebank/
-├── backend/     Spring Boot 4 (Java 21), API REST, PostgreSQL via JPA/Hibernate
+├── backend/     Spring Boot 4 (Java 25), API REST, PostgreSQL via JPA/Hibernate
 └── frontend/    Vue 3 + Vite, Chart.js pour les graphiques
 ```
 
 ## Prérequis
 
-- Java 21+ et Maven (ou utilisez le wrapper `mvnw` si vous en ajoutez un)
+- Java 25+ (`JAVA_HOME` doit pointer dessus) et Maven (ou utilisez le wrapper `mvnw` si vous en ajoutez un)
 - Node.js 18+ et npm
 - PostgreSQL 14+ (local ou distant)
 

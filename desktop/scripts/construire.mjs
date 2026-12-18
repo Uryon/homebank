@@ -127,15 +127,18 @@ async function construireInterface() {
   await executer(process.execPath, ['node_modules/vite/bin/vite.js', 'build'], { cwd: FRONTEND })
 }
 
-async function construireServeur() {
+async function construireServeur(jdk) {
   etape(`Serveur (backend/target-application, contexte Spring précalculé${DEMO ? ' pour le profil test' : ''})`)
   const args = ['-q', '-Papplication', '-Dmaven.test.skip=true']
   if (DEMO) args.push('-Dspring-boot.aot.jvmArguments=-Dspring.profiles.active=test')
   // clean (de target-application seulement) : le contexte précalculé d'une
   // construction précédente laissait ses classes, et une version de
   // démonstration suivie d'une vraie démarrait en profil test (vérifié).
-  // mvn est un script .cmd : lancé par cmd.
-  await executer('cmd.exe', ['/d', '/c', 'mvn', ...args, 'clean', 'package'], { cwd: BACKEND })
+  // mvn est un script .cmd : lancé par cmd. JDK imposé : le JAVA_HOME du
+  // poste peut désigner un Java trop ancien pour compiler le serveur.
+  await executer('cmd.exe', ['/d', '/c', 'mvn', ...args, 'clean', 'package'], {
+    cwd: BACKEND, env: { ...process.env, JAVA_HOME: jdk }
+  })
 }
 
 async function empaqueter() {
@@ -245,7 +248,7 @@ async function construire() {
   const jdk = trouverJdk()
   console.log(`JDK : ${jdk}`)
   await construireInterface()
-  await construireServeur()
+  await construireServeur(jdk)
   await empaqueter()
   await preparerRessources(jdk)
   await entrainerCacheAot()
